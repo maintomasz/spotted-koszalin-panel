@@ -44,8 +44,12 @@ const EXPECTED = { publish: 'publish', needs_edit: 'publish', reject: 'reject', 
 const sameFamily = (expected, decision) => expected === decision
   || (expected === 'conversation' && decision === 'handled');
 
+// Statystyki wyzerowane na prośbę moderatora: liczymy decyzje od piątku 27.11.2026, 00:00 czasu polskiego.
+// Starsze wpisy zostają w bazie, ale nie są brane pod uwagę.
+export const STATS_FROM = Date.parse('2026-11-27T00:00:00+01:00');
+
 export function getStats(days = 30) {
-  const since = Date.now() - days * 24 * 3600 * 1000;
+  const since = Math.max(Date.now() - days * 24 * 3600 * 1000, STATS_FROM);
   const rows = db.prepare('SELECT * FROM decisions WHERE at > ? ORDER BY at DESC').all(since);
   const withAi = rows.filter((r) => r.ai_verdict);
   const judged = withAi.filter((r) => EXPECTED[r.ai_verdict]); // bez „sprawdź ręcznie”
@@ -80,7 +84,7 @@ export function getStats(days = 30) {
   }
 
   return {
-    days, total: rows.length, withAi: withAi.length, judged: judged.length, agree: agree.length,
+    days, from: since, statsFrom: STATS_FROM, total: rows.length, withAi: withAi.length, judged: judged.length, agree: agree.length,
     agreePct: judged.length ? Math.round((agree.length / judged.length) * 1000) / 10 : null,
     manualCheck: withAi.filter((r) => r.ai_verdict === 'manual_check').length,
     matrix,

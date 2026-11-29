@@ -854,13 +854,15 @@ async function renderPerson(psid) {
 const DECISION_LABEL = { publish: '✅ zatwierdzone', reject: '⛔ odrzucone', commercial: '💰 reklama', conversation: '💬 rozmowa', handled: '✋ obsłużone' };
 const VERDICT_SHORT = { publish: '✅ Do publikacji', needs_edit: '✏️ Wymaga poprawek', reject: '⛔ Odrzucić', commercial: '💰 Komercyjne', conversation: '💬 Rozmowa', manual_check: '👀 Sprawdź ręcznie' };
 function renderStats(st) {
-  if (!st.withAi) return `<div class="stat">Brak danych z ostatnich ${st.days} dni. Statystyki pojawią się po pierwszych decyzjach podjętych od dziś.</div>`;
+  const fromTxt = new Date(st.from).toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'long' });
+  const fromLine = `<div class="stat muted">Liczone od ${fromTxt}${st.from === st.statsFrom ? ' (starsze statystyki wyzerowane)' : ''}.</div>`;
+  if (!st.withAi) return `${fromLine}<div class="stat">Brak decyzji z oceną AI w tym okresie.</div>`;
   const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '–');
   const cols = Object.keys(DECISION_LABEL);
   const rows = Object.keys(VERDICT_SHORT).filter((v) => st.matrix[v]);
   const t = st.auto.textOnly;
   const cats = Object.entries(st.disagreeByCat).sort((a, b) => b[1] - a[1]).slice(0, 4);
-  return `
+  return `${fromLine}
     <div class="kpis">
       <div class="kpi"><div class="kpi-v">${st.agreePct != null ? st.agreePct + '%' : '–'}</div><div class="kpi-l">zgodności (${st.agree} z ${st.judged})</div></div>
       <div class="kpi"><div class="kpi-v">${st.withAi}</div><div class="kpi-l">decyzji z oceną AI</div></div>
