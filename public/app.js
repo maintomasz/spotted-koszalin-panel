@@ -134,7 +134,7 @@ function renderInbox(items) {
   $('.empty', main)?.remove();
   let prev = null;
   for (const s of items) {
-    const sig = `${s.ai_status}|${s.updated_at}`;
+    const sig = `${s.ai_status}|${s.updated_at}|${s.sender_name || ''}`;
     let c = cards.get(s.id);
     if (!c) {
       c = { el: document.createElement('div'), sig: null, dirty: false };

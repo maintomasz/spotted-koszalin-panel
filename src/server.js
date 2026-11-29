@@ -147,7 +147,10 @@ app.get('/api/status', (_req, res) => {
 
 app.get('/api/submissions', (req, res) => {
   const where = LISTS[req.query.status] || LISTS.new;
-  res.json(db.prepare(`SELECT * FROM submissions WHERE ${where}`).all().map(parseRow));
+  // Imię: jeśli Facebook nie podał go przy wiadomości, bierzemy je z listy osób (uczestnicy rozmowy w skrzynce strony).
+  const personName = db.prepare('SELECT name FROM people WHERE sender_id = ?');
+  res.json(db.prepare(`SELECT * FROM submissions WHERE ${where}`).all().map(parseRow).map((sub) => (
+    !sub.sender_name && sub.sender_id ? { ...sub, sender_name: personName.get(sub.sender_id)?.name || null } : sub)));
 });
 
 function load(req, res, allowed) {

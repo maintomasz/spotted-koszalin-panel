@@ -99,5 +99,7 @@ export async function refreshPersonFromFacebook(psid, force = false) {
   db.prepare(`INSERT INTO people (sender_id, name, fb_link, checked_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(sender_id) DO UPDATE SET name = COALESCE(excluded.name, people.name), fb_link = COALESCE(excluded.fb_link, people.fb_link), checked_at = excluded.checked_at`)
     .run(psid, name, info.link, Date.now());
+  // Uzupełniamy imię w zgłoszeniach tej osoby, które go nie mają (bez ruszania updated_at – to nie jest nowa wiadomość).
+  if (name) db.prepare('UPDATE submissions SET sender_name = ? WHERE sender_id = ? AND sender_name IS NULL').run(name, psid);
   return db.prepare('SELECT * FROM people WHERE sender_id = ?').get(psid);
 }
