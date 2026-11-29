@@ -44,9 +44,9 @@ const EXPECTED = { publish: 'publish', needs_edit: 'publish', reject: 'reject', 
 const sameFamily = (expected, decision) => expected === decision
   || (expected === 'conversation' && decision === 'handled');
 
-// Statystyki wyzerowane na prośbę moderatora: liczymy decyzje od piątku 27.11.2026, 00:00 czasu polskiego.
+// Statystyki wyzerowane na prośbę moderatora: liczymy decyzje od soboty 28.11.2026, 00:00 czasu polskiego.
 // Starsze wpisy zostają w bazie, ale nie są brane pod uwagę.
-export const STATS_FROM = Date.parse('2026-11-27T00:00:00+01:00');
+export const STATS_FROM = Date.parse('2026-11-28T00:00:00+01:00');
 
 export function getStats(days = 30) {
   const since = Math.max(Date.now() - days * 24 * 3600 * 1000, STATS_FROM);
