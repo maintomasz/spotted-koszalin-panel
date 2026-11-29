@@ -87,7 +87,7 @@ export async function getUserName(psid) {
   }
 }
 
-const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' };
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/3gpp': '3gp' };
 
 // Pobiera zdjęcie z Facebooka na dysk (linki FB wygasają, więc trzymamy kopię).
 export async function downloadImage(url) {
@@ -96,6 +96,16 @@ export async function downloadImage(url) {
   const mime = (res.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
   const buf = Buffer.from(await res.arrayBuffer());
   return saveMedia(buf, mime);
+}
+
+// Pobiera wideo z Messengera na dysk, żeby dało się je obejrzeć w panelu i opublikować (linki FB wygasają).
+export async function downloadVideo(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Nie udało się pobrać wideo (HTTP ${res.status})`);
+  const mime = (res.headers.get('content-type') || 'video/mp4').split(';')[0].trim();
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > 1024 * 1024 * 1024) throw new Error('Wideo jest za duże (ponad 1 GB)');
+  return { ...saveMedia(buf, mime.startsWith('video/') ? mime : 'video/mp4'), size: buf.length };
 }
 
 export function saveMedia(buf, mime) {
@@ -144,7 +154,7 @@ export async function editPost(postId, text) {
 export async function getPermalink(postId) {
   try {
     const r = await graph('GET', postId, { params: { fields: 'permalink_url' } });
-    if (r.permalink_url) return r.permalink_url;
+    if (r.permalink_url) return r.permalink_url.startsWith('/') ? `https://www.facebook.com${r.permalink_url}` : r.permalink_url;
   } catch (err) {
     console.warn('[Publikacja] brak permalink_url:', err.message);
   }
@@ -152,7 +162,8 @@ export async function getPermalink(postId) {
 }
 
 // Publikuje post na stronie: sam tekst, jedno zdjęcie z opisem albo kilka zdjęć w jednym poście.
-export async function publishPost({ text, images }) {
+export async function publishPost({ text, images, video }) {
+  if (video) return publishVideo({ text, video });
   if (!images || images.length === 0) {
     const r = await graph('POST', `${PAGE_ID()}/feed`, { body: new URLSearchParams({ message: text }) });
     return r.id;
@@ -170,4 +181,24 @@ export async function publishPost({ text, images }) {
   ids.forEach((id, i) => body.set(`attached_media[${i}]`, JSON.stringify({ media_fbid: id })));
   const r = await graph('POST', `${PAGE_ID()}/feed`, { body });
   return r.id;
+}
+
+// Post z wideo: wysyłamy plik z dysku (albo – dla starszych zgłoszeń – link z Messengera) na /{strona}/videos.
+async function publishVideo({ text, video }) {
+  const url = new URL(`https://graph-video.facebook.com/${process.env.FB_GRAPH_VERSION || 'v24.0'}/${PAGE_ID()}/videos`);
+  url.searchParams.set('access_token', TOKEN());
+  const form = new FormData();
+  if (text) form.append('description', text);
+  if (video.file && fs.existsSync(path.join(MEDIA_DIR, video.file))) {
+    const buf = fs.readFileSync(path.join(MEDIA_DIR, video.file));
+    form.append('source', new Blob([buf], { type: video.mime || 'video/mp4' }), video.file);
+  } else if (video.url) {
+    form.append('file_url', video.url);
+  } else {
+    throw new Error('Brak pliku wideo do publikacji');
+  }
+  const res = await fetch(url, { method: 'POST', body: form });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json.error) throw new Error(`Facebook (wideo): ${json.error?.message || `HTTP ${res.status}`}`);
+  return json.post_id || json.id;
 }

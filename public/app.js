@@ -164,6 +164,19 @@ function windowLeft(s) {
   return `<span class="timer${h < 3 ? ' late' : ''}" title="Pozostały czas na odpowiedź na Messengerze">⏱ ${h}h${h < 3 ? ` ${m}m` : ''}</span>`;
 }
 
+// Wideo: najpierw kopia na serwerze, a dla starszych zgłoszeń link z Messengera (może już wygasnąć).
+const videoSrc = (a) => (a.file ? `/media/${a.file}` : a.url || '');
+function videoBlock(s) {
+  const vids = (s.attachments || []).map((a, i) => ({ a, i })).filter((x) => x.a.type === 'video' && (x.a.file || x.a.url));
+  if (!vids.length) return s.has_video ? '<div class="notice">🎬 Wideo nie dotarło do panelu – obejrzyj je w skrzynce FB.</div>' : '';
+  const hasImgs = (s.attachments || []).some((a) => a.type === 'image' && a.file);
+  return vids.map(({ a, i }, n) => `<div class="video-box">
+      <video controls playsinline preload="metadata" src="${esc(videoSrc(a))}"></video>
+      <label class="vid-pick"><input type="checkbox" class="vid-on" value="${i}" ${n === 0 ? 'checked' : ''}> 🎬 Opublikuj z tym wideo</label>
+      ${a.file ? '' : '<div class="img-hint">Wideo z linku Facebooka – jeśli się nie odtwarza, link wygasł.</div>'}
+    </div>`).join('') + (hasImgs ? '<div class="img-hint">Facebook nie łączy wideo ze zdjęciami – z zaznaczonym wideo opublikuje się samo wideo z tekstem.</div>' : '');
+}
+
 const fmtShort = (ts) => {
   const d = new Date(ts);
   const sameDay = d.toDateString() === new Date().toDateString();
@@ -195,7 +208,7 @@ function fillCard(c, s) {
     ${issues.length ? `<div class="chips">${issues.map((i) =>
       `<span class="chip sev-${esc(i.severity)}" title="${esc(i.description)}">${esc(ISSUE[i.type] || i.type)}</span>`).join('')}</div>` : ''}
     ${String(s.flags || '').includes('author_edit') ? '<div class="notice">⚠️ Autor dopisał coś, gdy post czekał w kolejce – publikacja wstrzymana. Sprawdź tekst i zatwierdź ponownie.</div>' : ''}
-    ${s.has_video ? '<div class="notice">🎬 Jest wideo – obejrzyj w skrzynce FB i wrzuć ręcznie. Potem „Odrzuć z powodem” z odznaczonym wysyłaniem, żeby zdjąć kartę.</div>' : ''}
+    ${videoBlock(s)}
     ${otherAtt.length ? `<div class="notice info">Inne załączniki (${otherAtt.map((a) => esc(a.type)).join(', ')}) – sprawdź w skrzynce FB.</div>` : ''}
     ${images.length ? `<div class="thumbs-row">${images.map((img, i) => {
       const n = notes.get(i + 1);
@@ -256,6 +269,10 @@ function fillCard(c, s) {
     });
   }));
   const selectedImages = () => [...el.querySelectorAll('.thumb[data-on="1"]')].map((x) => x.dataset.img);
+  const selectedVideo = () => { const v = el.querySelector('.vid-on:checked'); return v ? Number(v.value) : undefined; };
+  el.querySelectorAll('.vid-on').forEach((cb) => cb.addEventListener('change', () => {
+    if (cb.checked) el.querySelectorAll('.vid-on').forEach((o) => { if (o !== cb) o.checked = false; });
+  }));
   const slot = $('.sub-slot', el);
 
   const decide = async (btn, path, body, msg) => act1(btn, async () => {
@@ -272,10 +289,10 @@ function fillCard(c, s) {
     if (act === 'zoom') return lightbox(a.dataset.src);
     if (act === 'use-original') { ta.value = s.original_text; view.textContent = s.original_text; c.dirty = true; return; }
     if (act === 'approve') {
-      return decide(a, 'approve', { text: ta.value, images: selectedImages() }, (r) => `✅ Zaplanowano na ${fmtTime(r.scheduled_at)}`);
+      return decide(a, 'approve', { text: ta.value, images: selectedImages(), video: selectedVideo() }, (r) => `✅ Zaplanowano na ${fmtTime(r.scheduled_at)}`);
     }
     if (act === 'approve-now') {
-      return decide(a, 'approve', { text: ta.value, images: selectedImages(), now: true }, '🚀 Publikuję w ciągu kilkunastu sekund');
+      return decide(a, 'approve', { text: ta.value, images: selectedImages(), video: selectedVideo(), now: true }, '🚀 Publikuję w ciągu kilkunastu sekund');
     }
     const canReply = s.source === 'facebook';
     const openPreset = (p) => {
@@ -965,7 +982,11 @@ function listCard(s) {
   return `<div class="card" data-id="${s.id}">
     <div class="meta"><b>#${s.id}</b><span>${esc(s.sender_name || '')}</span>${meta}</div>
     <div class="post-text">${esc(text || '(bez tekstu)')}</div>
-    ${imgs.length ? `<div class="thumbs">${imgs.map((f) => `<img src="/media/${esc(f)}" alt="">`).join('')}</div>` : ''}
+    ${imgs.length ? `<div class="thumbs">${imgs.map((f) => {
+      if (!String(f).startsWith('video:')) return `<img src="/media/${esc(f)}" alt="">`;
+      const v = (s.attachments || [])[Number(f.slice(6))];
+      return v ? `<video controls playsinline preload="metadata" src="${esc(videoSrc(v))}"></video>` : '';
+    }).join('')}</div>` : ''}
     ${actions ? `<div class="actions">${actions}</div>` : ''}
     <div class="edit-slot"></div>
   </div>`;

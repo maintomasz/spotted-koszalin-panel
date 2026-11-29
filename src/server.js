@@ -166,11 +166,22 @@ app.post('/api/submissions/:id/approve', (req, res) => {
   const sub = load(req, res, ['new', 'failed']);
   if (!sub) return;
   const text = String(req.body.text ?? '').trim();
-  const images = Array.isArray(req.body.images) ? req.body.images.map(String) : [];
+  const rawImages = Array.isArray(req.body.images) ? req.body.images.map(String) : [];
+  const images = rawImages.filter((f) => !f.startsWith('video:'));
+  const prevVideo = rawImages.find((f) => f.startsWith('video:'));
+  if (prevVideo && req.body.video == null) req.body.video = Number(prevVideo.slice(6));
   // Zawsze bierzemy AKTUALNY plik (np. zakrytą wersję), nawet jeśli przeglądarka podała nazwę oryginału.
-  const valid = [...new Set(images.map((f) => findAttachment(sub, f)?.att.file).filter(Boolean))];
+  let valid = [...new Set(images.map((f) => findAttachment(sub, f)?.att.file).filter(Boolean))];
   if (images.length && valid.length < images.length) {
     return res.status(409).json({ error: 'Nie znaleziono zaznaczonego zdjęcia – odśwież panel i zatwierdź jeszcze raz. Nic nie zostało opublikowane.' });
+  }
+  // Wideo: Facebook nie łączy wideo ze zdjęciami w jednym poście – gdy wybrano wideo, publikujemy samo wideo z opisem.
+  if (req.body.video != null) {
+    const v = (sub.attachments || []).findIndex((a) => a.type === 'video' && (a.file || a.url));
+    const idx = Number(req.body.video);
+    const pick = (sub.attachments || [])[idx]?.type === 'video' ? idx : v;
+    if (pick < 0) return res.status(409).json({ error: 'Nie znaleziono wideo – odśwież panel. Nic nie zostało opublikowane.' });
+    valid = [`video:${pick}`];
   }
   if (!text && valid.length === 0) return res.status(400).json({ error: 'Post nie może być pusty.' });
   const when = req.body.now ? Date.now() : nextSlot();

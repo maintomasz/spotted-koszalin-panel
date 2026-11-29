@@ -107,8 +107,11 @@ async function runPublisher() {
     updateSubmission(sub.id, { status: 'publishing' });
     try {
       const images = (sub.attachments || []).filter((a) => a.type === 'image' && (sub.final_images || []).includes(a.file));
+      const vSel = (sub.final_images || []).find((f) => String(f).startsWith('video:'));
+      const video = vSel ? (sub.attachments || [])[Number(vSel.slice(6))] : null;
+      if (vSel && video?.type !== 'video') throw new Error('Nie znaleziono wideo do publikacji');
       let postId;
-      if (fbEnabled()) postId = await publishPost({ text: sub.final_text || '', images });
+      if (fbEnabled()) postId = await publishPost({ text: sub.final_text || '', images: video ? [] : images, video });
       else postId = 'DEMO-' + sub.id;
       updateSubmission(sub.id, { status: 'published', published_at: Date.now(), fb_post_id: postId, publish_error: null });
       console.log(`[Publikacja] #${sub.id} opublikowano (${postId})`);

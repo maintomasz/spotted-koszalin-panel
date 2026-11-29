@@ -5,7 +5,7 @@
 //  4) ≤24 h po decyzji (opublikowane/odrzucone/…) → AI sprawdza: podziękowanie (cicho) / pytanie (rozmowa) / nowe zgłoszenie,
 //  5) w pozostałych przypadkach → nowe zgłoszenie do decyzji.
 import { db, insertSubmission, getSubmission, updateSubmission, markMidProcessed } from './db.js';
-import { downloadImage, getUserName } from './facebook.js';
+import { downloadImage, downloadVideo, getUserName } from './facebook.js';
 import { logMessage, getThread, upsertThread, recentDecision, sendAndLog, deleteEverythingAbout } from './threads.js';
 import { reflowQueue } from './scheduler.js';
 import { getSettings } from './settings.js';
@@ -65,7 +65,13 @@ async function handleMessagingEvent(ev) {
       }
     } else if (a.type === 'video') {
       hasVideo = true;
-      attachments.push({ type: 'video', url });
+      try {
+        const saved = await downloadVideo(url);
+        attachments.push({ type: 'video', url, ...saved });
+      } catch (err) {
+        console.warn('[Wideo] nie pobrano:', err.message);
+        attachments.push({ type: 'video', url, error: err.message });
+      }
     } else {
       attachments.push({ type: a.type || 'inny', url });
     }
