@@ -41,7 +41,18 @@ export function reflowQueue() {
 // ---------- Automatyczna publikacja bardzo bezpiecznych postów tekstowych ----------
 // Czas na wycofanie: post z automatu czeka w kolejce co najmniej tyle, zanim wyjdzie na stronę.
 export const AUTO_VETO_MS = 15 * MIN;
-const AUTO_CATEGORIES = ['pytanie_polecenie', 'zgubione_znalezione', 'podziekowanie'];
+const AUTO_CATEGORIES = ['pytanie_polecenie', 'pomoc_dorazna', 'zgubione_znalezione', 'podziekowanie'];
+// Pilne prośby o pomoc (przeprowadzka, przeniesienie) – krótszy czas na wycofanie i miejsce na początku kolejki.
+export const URGENT_CATEGORIES = ['pomoc_dorazna'];
+const AUTO_VETO_URGENT_MS = 5 * MIN;
+
+// Godzina publikacji z pierwszeństwem: wskakuje przed resztę kolejki (pozostałe posty przesuwają się o jeden odstęp).
+export function urgentSlot(minAt = 0) {
+  const settings = getSettings();
+  const interval = intervalMs(settings);
+  const lastPublished = db.prepare("SELECT MAX(published_at) AS t FROM submissions WHERE status = 'published'").get().t;
+  return Math.max(Date.now() + 30 * 1000, lastPublished ? lastPublished + interval : 0, minAt);
+}
 
 // Twarde warunki (bez AI). Zwraca powód odmowy albo null, gdy można pytać drugie AI.
 export function autoBlockReason(sub, result) {
@@ -77,13 +88,27 @@ async function maybeAutoPublish(id, result) {
     if (!check.safe) updateSubmission(id, { ai_result: { ...fresh.ai_result, auto_note: `🤖 Nie puszczone automatycznie: ${check.reason}` } });
     return;
   }
-  const when = Math.max(nextSlot(settings), Date.now() + AUTO_VETO_MS);
+  const urgent = URGENT_CATEGORIES.includes(result.category);
+  const when = urgent ? urgentSlot(Date.now() + AUTO_VETO_URGENT_MS) : Math.max(nextSlot(settings), Date.now() + AUTO_VETO_MS);
   updateSubmission(id, {
     status: 'queued', final_text: finalText, final_images: [], scheduled_at: when, decided_at: Date.now(), publish_error: null,
     flags: [...String(fresh.flags || '').split(',').filter(Boolean), 'auto'].join(','),
     ai_result: { ...fresh.ai_result, auto_note: `🤖 ${check.reason}` },
   });
-  console.log(`[Automat] #${id} w kolejce na ${new Date(when).toISOString()}`);
+  if (urgent) reflowFrom(id);
+  console.log(`[Automat] #${id} w kolejce na ${new Date(when).toISOString()}${urgent ? ' (pilne)' : ''}`);
+}
+
+// Po wstawieniu pilnego posta: przesuwa resztę kolejki, żeby zachować odstęp za nim.
+export function reflowFrom(urgentId) {
+  const interval = intervalMs(getSettings());
+  const items = db.prepare("SELECT id, scheduled_at FROM submissions WHERE status = 'queued' ORDER BY scheduled_at, (id = ?) DESC, id").all(urgentId);
+  let slot = 0;
+  for (const it of items) {
+    const at = Math.max(it.scheduled_at, slot);
+    if (at !== it.scheduled_at) updateSubmission(it.id, { scheduled_at: at });
+    slot = at + interval;
+  }
 }
 
 let aiBusy = 0;

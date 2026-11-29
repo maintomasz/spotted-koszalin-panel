@@ -10,7 +10,7 @@ import { aiEnabled, AI_MODEL, suggestRedactions } from './ai.js';
 import { fbEnabled, verifySignature, saveMedia, diagnose, editPost, deletePost } from './facebook.js';
 import { listOpenThreads, getThread, upsertThread, sendAndLog, logMessage, deleteMessagesWhere } from './threads.js';
 import { handleWebhook, addToInbox, createSubmission } from './inbox.js';
-import { nextSlot, reflowQueue, startWorkers } from './scheduler.js';
+import { nextSlot, reflowQueue, startWorkers, urgentSlot, reflowFrom, URGENT_CATEGORIES } from './scheduler.js';
 import { seedDemo } from './demo-seed.js';
 import { searchMailbox, personDetail, refreshPersonFromFacebook } from './mailbox.js';
 import { logDecision, forgetDecision, getStats } from './stats.js';
@@ -113,8 +113,10 @@ app.post('/logout', (_req, res) => {
 // ---------- Wszystko poniżej wymaga zalogowania ----------
 app.use(requireAuth);
 app.use(express.json({ limit: '40mb' }));
+// Listy i dane z /api zawsze świeże – przeglądarka nie może podsuwać starej wersji (np. bez imion).
+app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use('/media', express.static(MEDIA_DIR, { maxAge: '7d' }));
-app.use(express.static(path.join(here, '..', 'public')));
+app.use(express.static(path.join(here, '..', 'public'), { setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 
 const LISTS = {
   new: "status = 'new' ORDER BY created_at ASC",
@@ -191,11 +193,14 @@ app.post('/api/submissions/:id/approve', (req, res) => {
     valid = [`video:${pick}`];
   }
   if (!text && valid.length === 0) return res.status(400).json({ error: 'Post nie może być pusty.' });
-  const when = req.body.now ? Date.now() : nextSlot();
+  // Pilna pomoc (przeprowadzka, przeniesienie) wskakuje na początek kolejki.
+  const urgent = URGENT_CATEGORIES.includes(sub.ai_result?.category);
+  const when = req.body.now ? Date.now() : urgent ? urgentSlot() : nextSlot();
   updateSubmission(sub.id, {
     status: 'queued', final_text: text, final_images: valid, scheduled_at: when, decided_at: Date.now(), publish_error: null,
     flags: String(sub.flags || '').split(',').filter((f) => f && f !== 'author_edit').join(','),
   });
+  if (urgent && !req.body.now) reflowFrom(sub.id);
   logDecision(sub, 'publish', { finalText: text });
   res.json({ ok: true, scheduled_at: when });
 });

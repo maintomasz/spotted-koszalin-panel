@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS = {
 - Prywatnych ogłoszeń o adopcji/oddaniu/sprzedaży zwierząt nie publikujemy (ryzyko blokady strony przez Facebooka).
 - NIE publikujemy pytań ani próśb o leki: zdobycie, zamienniki, dawkowanie, „kto ma / odsprzeda”, recepty, suplementy na choroby (ryzyko łamania standardów Facebooka i prawa farmaceutycznego).
 - NIE publikujemy pytań o adopcję zwierząt („szukam psa/kota do adopcji”, „kto odda”, „gdzie adoptować”) – tak samo jak ogłoszeń o oddaniu czy sprzedaży zwierząt.
+- WYJĄTEK od zasady o grupie: krótkie, jednorazowe prośby o pomoc fizyczną – ktoś szuka ludzi do przeprowadzki, przeniesienia, wniesienia lub zniesienia czegoś (mebli, lady, pralki itp.) na konkretny dzień – PUBLIKUJEMY na stronie (werdykt publish, kategoria pomoc_dorazna), NIE odsyłamy na grupę. Ludzie potrzebują tej pomocy szybko. Warunek: brak negatywnego podtekstu, zagrożeń i rzeczy zakazanych (np. przenoszenie czegoś podejrzanego, nielegalna praca), brak reklamy firmy przeprowadzkowej.
 - Prośba o polecenie (np. „polećcie dobrego mechanika”) to zwykłe pytanie – NIE jest reklamą.
 - Wpisy z nazwiskami, numerami telefonów, adresami prywatnych osób – anonimizujemy.
 - Ostrzeżenia przed złodziejami/oszustami publikujemy bez danych osobowych i bez rozpoznawalnych twarzy.
@@ -28,6 +29,8 @@ Jeśli podoba Ci się nasza praca, możesz postawić nam kawę: https://buycoffe
   // 1 = AI samo publikuje bardzo bezpieczne posty tekstowe (bez zdjęć/wideo), po podwójnej ocenie i z czasem na wycofanie.
   auto_publish: '1',
 };
+
+export const HELP_RULE_ADD = `- WYJĄTEK od zasady o grupie: krótkie, jednorazowe prośby o pomoc fizyczną – ktoś szuka ludzi do przeprowadzki, przeniesienia, wniesienia lub zniesienia czegoś (mebli, lady, pralki itp.) na konkretny dzień – PUBLIKUJEMY na stronie (werdykt publish, kategoria pomoc_dorazna), NIE odsyłamy na grupę. Ludzie potrzebują tej pomocy szybko. Warunek: brak negatywnego podtekstu, zagrożeń i rzeczy zakazanych (np. przenoszenie czegoś podejrzanego, nielegalna praca), brak reklamy firmy przeprowadzkowej.`;
 
 export const AUTO_RULES_ADD = `- NIE publikujemy pytań ani próśb o leki: zdobycie, zamienniki, dawkowanie, „kto ma / odsprzeda”, recepty, suplementy na choroby (ryzyko łamania standardów Facebooka i prawa farmaceutycznego).
 - NIE publikujemy pytań o adopcję zwierząt („szukam psa/kota do adopcji”, „kto odda”, „gdzie adoptować”) – tak samo jak ogłoszeń o oddaniu czy sprzedaży zwierząt.`;
@@ -149,6 +152,14 @@ export function migrateSettings() {
       db.prepare("UPDATE settings SET value = ? WHERE key = 'page_rules'").run(`${cur.value.trimEnd()}\n${AUTO_RULES_ADD}`);
     }
     db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_11_rules_leki', '1')").run();
+  }
+  // 2026-11-30: prośby o pomoc przy przeprowadzce/przenoszeniu – na stronę, nie na grupę.
+  if (!has('migr_2026_11_rules_pomoc')) {
+    const cur = db.prepare("SELECT value FROM settings WHERE key = 'page_rules'").get();
+    if (cur && !/pomoc_dorazna/.test(cur.value)) {
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'page_rules'").run(`${cur.value.trimEnd()}\n${HELP_RULE_ADD}`);
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_11_rules_pomoc', '1')").run();
   }
   return true;
 }

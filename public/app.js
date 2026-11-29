@@ -30,7 +30,7 @@ function quickReplies(suggested, act) {
 }
 const inboxUrl = () => `https://business.facebook.com/latest/inbox/all/${status.pageId ? `?asset_id=${encodeURIComponent(status.pageId)}` : ''}`;
 const CATEGORY = {
-  pytanie_polecenie: 'pytanie / polecenie', zgubione_znalezione: 'zgubione / znalezione', zwierzeta: 'zwierzęta',
+  pytanie_polecenie: 'pytanie / polecenie', pomoc_dorazna: '🆘 pilna pomoc', zgubione_znalezione: 'zgubione / znalezione', zwierzeta: 'zwierzęta',
   ostrzezenie: 'ostrzeżenie', spotted: 'spotted', podziekowanie: 'podziękowanie', skarga_problem: 'skarga / problem',
   wydarzenie: 'wydarzenie', komercyjne: 'komercyjne', inne: 'inne',
 };
