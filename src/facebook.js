@@ -151,6 +151,11 @@ export async function editPost(postId, text) {
 }
 
 // Stały link do opublikowanego posta (do wiadomości z podziękowaniem).
+// Usuwa post strony z Facebooka (np. post puszczony przez automat, który jednak nie powinien wisieć).
+export async function deletePost(postId) {
+  return graph('DELETE', postId);
+}
+
 export async function getPermalink(postId) {
   try {
     const r = await graph('GET', postId, { params: { fields: 'permalink_url' } });

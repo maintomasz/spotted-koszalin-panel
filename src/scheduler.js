@@ -1,7 +1,7 @@
 // Kolejka: ocena AI w tle + publikowanie zatwierdzonych postów w odstępach czasu.
 import { db, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
 import { getSettings, fillPublishedTemplate, migrateSettings } from './settings.js';
-import { analyzeSubmission, classifyFollowup } from './ai.js';
+import { analyzeSubmission, classifyFollowup, autoPublishCheck } from './ai.js';
 import { fbEnabled, publishPost, getPermalink, getUserName } from './facebook.js';
 import { sendAndLog, upsertThread, getThread, recentDecision, deleteMessagesWhere } from './threads.js';
 import { createSubmission } from './inbox.js';
@@ -38,6 +38,54 @@ export function reflowQueue() {
   }
 }
 
+// ---------- Automatyczna publikacja bardzo bezpiecznych postów tekstowych ----------
+// Czas na wycofanie: post z automatu czeka w kolejce co najmniej tyle, zanim wyjdzie na stronę.
+export const AUTO_VETO_MS = 15 * MIN;
+const AUTO_CATEGORIES = ['pytanie_polecenie', 'zgubione_znalezione', 'podziekowanie'];
+
+// Twarde warunki (bez AI). Zwraca powód odmowy albo null, gdy można pytać drugie AI.
+export function autoBlockReason(sub, result) {
+  const text = (result.suggested_text || sub.original_text || '').trim();
+  if (sub.source !== 'facebook') return 'nie z Messengera';
+  if (sub.status !== 'new') return 'zmienił się status';
+  if (result.verdict !== 'publish') return 'AI nie dało ✅';
+  if (!AUTO_CATEGORIES.includes(result.category)) return `kategoria ${result.category}`;
+  if ((result.issues || []).length) return 'AI widzi uwagi';
+  if (result.suggested_preset) return 'AI proponuje szablon';
+  if (sub.has_video || (sub.attachments || []).length) return 'są załączniki';
+  if (String(sub.flags || '').includes('author_edit')) return 'autor dopisywał';
+  if (text.length < 15 || text.length > 700) return 'za krótki lub za długi';
+  if (/(https?:\/\/|www\.|\.(pl|com|eu|net|org)\b|@)/i.test(text)) return 'link lub adres';
+  if (/(\d[\s-]?){7,}/.test(text)) return 'numer telefonu/ciąg cyfr';
+  // Ostrożnie z osobami, które ostatnio miały odrzucenie/reklamę.
+  if (sub.sender_id && db.prepare(`SELECT 1 FROM submissions WHERE sender_id = ? AND id != ? AND status IN ('rejected','commercial')
+      AND decided_at > ?`).get(sub.sender_id, sub.id, Date.now() - 7 * 24 * 3600 * 1000)) return 'ta osoba miała niedawno odrzucenie';
+  return null;
+}
+
+async function maybeAutoPublish(id, result) {
+  const settings = getSettings();
+  if (settings.auto_publish !== '1') return;
+  const sub = getSubmission(id);
+  if (autoBlockReason(sub, result)) return;
+  const finalText = (result.suggested_text || sub.original_text).trim();
+  const { result: check, cost } = await autoPublishCheck({ originalText: sub.original_text, finalText, settings });
+  const fresh = getSubmission(id);
+  updateSubmission(id, { ai_cost_usd: (fresh.ai_cost_usd || 0) + cost });
+  // W międzyczasie moderator mógł już coś zrobić albo autor dopisać wiadomość – wtedy nie ruszamy.
+  if (!check.safe || fresh.status !== 'new' || fresh.updated_at !== sub.updated_at || getSettings().auto_publish !== '1') {
+    if (!check.safe) updateSubmission(id, { ai_result: { ...fresh.ai_result, auto_note: `🤖 Nie puszczone automatycznie: ${check.reason}` } });
+    return;
+  }
+  const when = Math.max(nextSlot(settings), Date.now() + AUTO_VETO_MS);
+  updateSubmission(id, {
+    status: 'queued', final_text: finalText, final_images: [], scheduled_at: when, decided_at: Date.now(), publish_error: null,
+    flags: [...String(fresh.flags || '').split(',').filter(Boolean), 'auto'].join(','),
+    ai_result: { ...fresh.ai_result, auto_note: `🤖 ${check.reason}` },
+  });
+  console.log(`[Automat] #${id} w kolejce na ${new Date(when).toISOString()}`);
+}
+
 let aiBusy = 0;
 const AI_CONCURRENCY = 2;
 
@@ -69,6 +117,8 @@ async function runAi() {
         if (!changed && result.verdict === 'conversation' && fresh.sender_id && getSettings().smart_routing === '1') {
           updateSubmission(id, { status: 'conversation', decided_at: Date.now() });
           openThread(fresh.sender_id, { reason: 'conversation', summary: result.summary, preset: result.suggested_preset || null, submission_id: id, last_in_at: fresh.last_user_message_at, sender_name: fresh.sender_name });
+        } else if (!changed) {
+          await maybeAutoPublish(id, result).catch((err) => console.error(`[Automat] #${id}:`, err.message));
         }
       } catch (err) {
         console.error(`[AI] zgłoszenie #${id}:`, err.message);
@@ -201,7 +251,8 @@ function runCleanup() {
 }
 
 export function startWorkers() {
-  if (migrateSettings()) { reflowQueue(); console.log('[Ustawienia] odstęp 5 min, bez ciszy nocnej'); }
+  migrateSettings();
+  reflowQueue();
   runCleanup();
   setInterval(runCleanup, 6 * 3600 * 1000);
   // Po restarcie serwera: dokończ przerwane oceny i publikacje.

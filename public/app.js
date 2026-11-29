@@ -204,6 +204,7 @@ function fillCard(c, s) {
       <span class="meta-r">${esc(who)} · ${fmtShort(s.created_at)} ${windowLeft(s)}</span>
     </div>
     ${ai?.summary && !aiPending ? `<div class="summary">${ai.category ? `<span class="cat">${esc(CATEGORY[ai.category] || ai.category)}</span> ` : ''}${esc(ai.summary.replace(/^\[DEMO – bez AI\]\s*/, ''))}</div>` : ''}
+    ${ai?.auto_note && !aiPending ? `<div class="stat auto-note">${esc(ai.auto_note)}</div>` : ''}
     ${s.ai_status === 'error' ? `<div class="error-text">${esc(s.ai_error)}</div>` : ''}
     ${issues.length ? `<div class="chips">${issues.map((i) =>
       `<span class="chip sev-${esc(i.severity)}" title="${esc(i.description)}">${esc(ISSUE[i.type] || i.type)}</span>`).join('')}</div>` : ''}
@@ -903,18 +904,33 @@ function renderStats(st) {
 
 // ---------- Pozostałe listy ----------
 function renderList(items) {
-  const head = tab === 'queued' && settingsCache
+  if (tab === 'auto' && !settingsCache) { api('/api/settings').then((st) => { settingsCache = st; render(); }); return; }
+  const autoOn = settingsCache?.auto_publish === '1';
+  const head = tab === 'auto'
+    ? `<div class="card auto-head">
+        <label class="switch-row"><input type="checkbox" id="autoToggle" ${autoOn ? 'checked' : ''}>
+          <span><b>${autoOn ? '🟢 Automat WŁĄCZONY' : '🔴 Automat WYŁĄCZONY'}</b><br>
+          <span class="stat">AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Każdy taki post czeka w kolejce min. 15 min – możesz go tu wstrzymać albo usunąć już po publikacji.</span></span>
+        </label></div>`
+    : tab === 'queued' && settingsCache
     ? `<div class="card stat">Odstęp między postami: <b>${esc(settingsCache.interval_minutes)} min</b>
        <button class="ghost small" id="reflow" style="float:right">Przelicz kolejkę</button></div>`
     : tab === 'rejected' && items.length
       ? `<div class="card list-head"><span class="stat">Odrzucone i obsłużone: <b>${items.length}</b> · trzymane na serwerze maks. 180 dni</span>
          <button class="btn danger small" id="clearRejected">🗑 Wyczyść odrzucone</button></div>` : '';
   if (!items.length) {
-    const msg = { queued: 'Kolejka jest pusta.', published: 'Nic jeszcze nie opublikowano.', commercial: 'Brak zgłoszeń komercyjnych.', rejected: 'Brak odrzuconych.', failed: 'Brak błędów.' }[tab];
+    const msg = { auto: 'Automat jeszcze nic nie puścił.', queued: 'Kolejka jest pusta.', published: 'Nic jeszcze nie opublikowano.', commercial: 'Brak zgłoszeń komercyjnych.', rejected: 'Brak odrzuconych.', failed: 'Brak błędów.' }[tab];
     main.innerHTML = head + `<div class="empty">${msg}</div>`;
   } else {
     main.innerHTML = head + items.map(listCard).join('');
   }
+  $('#autoToggle')?.addEventListener('change', async (e) => {
+    const on = e.target.checked;
+    if (!on && !confirm('Wyłączyć automatyczną publikację? Posty, które już czekają w kolejce, zostaną – możesz je wstrzymać poniżej.')) { e.target.checked = true; return; }
+    settingsCache = await api('/api/settings', { method: 'PUT', body: { auto_publish: on ? '1' : '0' } });
+    toast(on ? '🟢 Automat włączony' : '🔴 Automat wyłączony');
+    render();
+  });
   $('#reflow')?.addEventListener('click', async () => { await api('/api/queue/reflow', { body: {} }); toast('Przeliczono kolejkę'); render(); });
   $('#clearRejected')?.addEventListener('click', (e) => {
     if (!confirm(`Usunąć na stałe ${items.length} odrzuconych wiadomości razem ze zdjęciami i historią?\n\nTego nie da się cofnąć.`)) return;
@@ -929,7 +945,8 @@ function renderList(items) {
     const a = e.target.closest('[data-act]');
     if (!a) return;
     const id = a.closest('[data-id]').dataset.id;
-    const map = { restore: 'restore', now: 'publish-now' };
+    const map = { restore: 'restore', now: 'publish-now', 'delete-pub': 'delete-published' };
+    if (a.dataset.act === 'delete-pub' && !confirm('Usunąć ten post z Facebooka? Tego nie da się cofnąć.')) return;
     const card = a.closest('[data-id]');
     if (a.dataset.act === 'edit-pub') {
       const s = items.find((x) => String(x.id) === id);
@@ -954,7 +971,7 @@ function renderList(items) {
       } else {
         await api(`/api/submissions/${id}/${map[a.dataset.act]}`, { body: {} });
       }
-      toast({ restore: 'Przywrócono do „Do decyzji”', now: 'Publikuję w ciągu kilkunastu sekund', retry: 'Ponawiam publikację' }[a.dataset.act]);
+      toast({ restore: 'Przywrócono do „Do decyzji”', now: 'Publikuję w ciągu kilkunastu sekund', retry: 'Ponawiam publikację', 'delete-pub': '🗑 Usunięto z Facebooka' }[a.dataset.act]);
       await refreshStatus();
       render();
     });
@@ -963,15 +980,30 @@ function renderList(items) {
 
 function listCard(s) {
   const imgs = (s.final_images && s.final_images.length ? s.final_images : (s.attachments || []).filter((a) => a.type === 'image' && a.file).map((a) => a.file));
-  const text = ['queued', 'published', 'failed'].includes(tab) ? s.final_text : s.original_text;
+  const flags = String(s.flags || '').split(',');
+  const isAuto = flags.includes('auto') || flags.includes('auto_stopped');
+  const text = ['queued', 'published', 'failed', 'auto'].includes(tab) ? (s.final_text || s.original_text) : s.original_text;
   let meta = '', actions = '';
-  if (tab === 'queued') {
-    meta = `<span class="when">🕒 ${s.status === 'publishing' ? 'publikuję…' : fmt(s.scheduled_at)}</span>`;
+  const fbLink = () => (s.fb_post_id && !s.fb_post_id.startsWith('DEMO') ? `<a href="https://www.facebook.com/${esc(s.fb_post_id)}" target="_blank" rel="noopener">zobacz na FB ↗</a>` : '<span>(tryb demo – nie wysłano na FB)</span>');
+  if (tab === 'auto') {
+    if (['queued', 'publishing'].includes(s.status)) {
+      meta = `<span class="when">🕒 ${s.status === 'publishing' ? 'publikuję…' : 'wyjdzie ' + fmt(s.scheduled_at)}</span>`;
+      actions = `<button class="btn danger" data-act="restore">✋ Wstrzymaj (do decyzji)</button><button class="btn" data-act="now">🚀 Opublikuj teraz</button>`;
+    } else if (s.status === 'published') {
+      meta = `<span>Opublikowano ${fmt(s.published_at)}</span>${fbLink()}`;
+      actions = '<button class="btn danger" data-act="delete-pub">🗑 Usuń z Facebooka</button>';
+    } else {
+      const st = flags.includes('deleted') ? '🗑 Usunięte z Facebooka' : flags.includes('auto_stopped') ? '✋ Wstrzymane przez Ciebie' : s.status;
+      meta = `<span>${st} · ${fmt(s.decided_at)}</span>`;
+    }
+    if (s.ai_result?.auto_note) meta += `<span class="stat">${esc(s.ai_result.auto_note)}</span>`;
+  } else if (tab === 'queued') {
+    meta = `${isAuto ? '<span class="auto-tag">🤖 automat</span>' : ''}<span class="when">🕒 ${s.status === 'publishing' ? 'publikuję…' : fmt(s.scheduled_at)}</span>`;
     actions = `<button class="btn" data-act="now">🚀 Opublikuj teraz</button><button class="btn" data-act="restore">↩︎ Cofnij do decyzji</button>`;
   } else if (tab === 'published') {
     const link = s.fb_post_id && !s.fb_post_id.startsWith('DEMO') ? `<a href="https://www.facebook.com/${esc(s.fb_post_id)}" target="_blank" rel="noopener">zobacz na FB ↗</a>` : '<span>(tryb demo – nie wysłano na FB)</span>';
-    meta = `<span>Opublikowano ${fmt(s.published_at)}</span>${link}${s.reply_sent ? `<span>· ${esc(s.reply_sent)}</span>` : ''}`;
-    actions = '<button class="btn" data-act="edit-pub">✏️ Popraw post</button>';
+    meta = `${isAuto ? '<span class="auto-tag">🤖 automat</span>' : ''}<span>Opublikowano ${fmt(s.published_at)}</span>${link}${s.reply_sent ? `<span>· ${esc(s.reply_sent)}</span>` : ''}`;
+    actions = '<button class="btn" data-act="edit-pub">✏️ Popraw post</button><button class="btn danger" data-act="delete-pub">🗑 Usuń z FB</button>';
   } else if (tab === 'failed') {
     meta = `<span class="error-text">${esc(s.publish_error)}</span>`;
     actions = `<button class="btn primary" data-act="retry">Ponów publikację</button><button class="btn" data-act="restore">↩︎ Cofnij do decyzji</button>`;

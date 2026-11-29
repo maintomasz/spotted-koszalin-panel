@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { db, DATA_DIR, MEDIA_DIR, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
 import { getSettings, saveSettings, getPresets } from './settings.js';
 import { aiEnabled, AI_MODEL, suggestRedactions } from './ai.js';
-import { fbEnabled, verifySignature, saveMedia, diagnose, editPost } from './facebook.js';
+import { fbEnabled, verifySignature, saveMedia, diagnose, editPost, deletePost } from './facebook.js';
 import { listOpenThreads, getThread, upsertThread, sendAndLog, logMessage, deleteMessagesWhere } from './threads.js';
 import { handleWebhook, addToInbox, createSubmission } from './inbox.js';
 import { nextSlot, reflowQueue, startWorkers } from './scheduler.js';
@@ -123,6 +123,8 @@ const LISTS = {
   failed: "status = 'failed' ORDER BY id DESC",
   rejected: "status IN ('rejected','handled') ORDER BY decided_at DESC LIMIT 100",
   commercial: "status = 'commercial' ORDER BY decided_at DESC LIMIT 200",
+  // Wszystko, co puścił automat (także wycofane przez moderatora i usunięte z FB).
+  auto: "(',' || flags || ',') LIKE '%,auto%' ORDER BY decided_at DESC LIMIT 200",
 };
 
 app.get('/api/status', (_req, res) => {
@@ -135,6 +137,8 @@ app.get('/api/status', (_req, res) => {
       ...Object.fromEntries(Object.keys(LISTS).map((k) => [k,
         db.prepare(`SELECT COUNT(*) AS n FROM submissions WHERE ${LISTS[k].split(' ORDER BY')[0]}`).get().n])),
       conversations: db.prepare("SELECT COUNT(*) AS n FROM threads WHERE state = 'open'").get().n,
+      // Przy zakładce „🤖 Auto” licznik = posty z automatu, które jeszcze czekają (można je wycofać).
+      auto: db.prepare("SELECT COUNT(*) AS n FROM submissions WHERE status IN ('queued','publishing') AND (',' || flags || ',') LIKE '%,auto,%'").get().n,
       jobs: pendingJobsCount(),
     },
     site: siteEnabled(),
@@ -283,7 +287,8 @@ app.post('/api/submissions/:id/preset', async (req, res) => {
 app.post('/api/submissions/:id/restore', (req, res) => {
   const sub = load(req, res, ['queued', 'rejected', 'handled', 'commercial', 'failed', 'conversation']);
   if (!sub) return;
-  updateSubmission(sub.id, { status: 'new', scheduled_at: null });
+  const flags = String(sub.flags || '').split(',').filter(Boolean).map((f) => (f === 'auto' ? 'auto_stopped' : f)).join(',');
+  updateSubmission(sub.id, { status: 'new', scheduled_at: null, flags });
   forgetDecision(sub.id);
   if (sub.status === 'queued') reflowQueue();
   if (sub.status === 'conversation' && sub.sender_id) upsertThread(sub.sender_id, { state: 'closed' });
@@ -486,6 +491,21 @@ app.post('/api/submissions/:id/edit-published', async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     res.status(502).json({ error: 'Facebook nie przyjął poprawki: ' + err.message });
+  }
+});
+
+// Usunięcie opublikowanego posta z Facebooka (np. po automacie). Zgłoszenie zostaje w panelu jako „usunięte z FB”.
+app.post('/api/submissions/:id/delete-published', async (req, res) => {
+  const sub = load(req, res, ['published']);
+  if (!sub) return;
+  try {
+    if (fbEnabled() && sub.fb_post_id && !String(sub.fb_post_id).startsWith('DEMO')) await deletePost(sub.fb_post_id);
+    const flags = [...String(sub.flags || '').split(',').filter(Boolean), 'deleted'].join(',');
+    updateSubmission(sub.id, { status: 'rejected', decided_at: Date.now(), flags, reply_sent: 'usunięto z Facebooka' });
+    if (sub.sender_id) logMessage({ senderId: sub.sender_id, submissionId: sub.id, direction: 'out', kind: 'system', text: '🗑 Post usunięty z Facebooka przez moderatora.' });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(502).json({ error: 'Facebook nie usunął posta: ' + err.message });
   }
 });
 

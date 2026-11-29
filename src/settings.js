@@ -7,6 +7,8 @@ export const DEFAULT_SETTINGS = {
 - NIE publikujemy bezpłatnie: reklam firm i usług, promocji wydarzeń biletowanych, ofert pracy od firm, zbiórek bez wiarygodnego źródła.
 - Prywatne ogłoszenia drobne (sprzedam/kupię/oddam, mieszkania, praca dorywcza) odsyłamy na naszą grupę.
 - Prywatnych ogłoszeń o adopcji/oddaniu/sprzedaży zwierząt nie publikujemy (ryzyko blokady strony przez Facebooka).
+- NIE publikujemy pytań ani próśb o leki: zdobycie, zamienniki, dawkowanie, „kto ma / odsprzeda”, recepty, suplementy na choroby (ryzyko łamania standardów Facebooka i prawa farmaceutycznego).
+- NIE publikujemy pytań o adopcję zwierząt („szukam psa/kota do adopcji”, „kto odda”, „gdzie adoptować”) – tak samo jak ogłoszeń o oddaniu czy sprzedaży zwierząt.
 - Prośba o polecenie (np. „polećcie dobrego mechanika”) to zwykłe pytanie – NIE jest reklamą.
 - Wpisy z nazwiskami, numerami telefonów, adresami prywatnych osób – anonimizujemy.
 - Ostrzeżenia przed złodziejami/oszustami publikujemy bez danych osobowych i bez rozpoznawalnych twarzy.
@@ -23,7 +25,12 @@ Jeśli podoba Ci się nasza praca, możesz postawić nam kawę: https://buycoffe
   presets: '', // JSON z listą szybkich odpowiedzi (pusty = domyślne, patrz DEFAULT_PRESETS)
   // 1 = wiadomości po decyzji / w otwartej rozmowie idą do „Rozmów” (albo „dzięki” – nigdzie); 0 = wszystko do „Do decyzji”.
   smart_routing: '0',
+  // 1 = AI samo publikuje bardzo bezpieczne posty tekstowe (bez zdjęć/wideo), po podwójnej ocenie i z czasem na wycofanie.
+  auto_publish: '1',
 };
+
+export const AUTO_RULES_ADD = `- NIE publikujemy pytań ani próśb o leki: zdobycie, zamienniki, dawkowanie, „kto ma / odsprzeda”, recepty, suplementy na choroby (ryzyko łamania standardów Facebooka i prawa farmaceutycznego).
+- NIE publikujemy pytań o adopcję zwierząt („szukam psa/kota do adopcji”, „kto odda”, „gdzie adoptować”) – tak samo jak ogłoszeń o oddaniu czy sprzedaży zwierząt.`;
 
 // Szybkie odpowiedzi: treść + wyzwalacz (kiedy AI ma zaproponować) + akcja po wysłaniu.
 // Akcje: reject (odrzuć), commercial (oznacz jako reklama), conversation (przenieś do rozmów).
@@ -134,9 +141,16 @@ export function migrateSettings() {
     db.prepare("INSERT INTO settings (key, value) VALUES ('interval_minutes', '5') ON CONFLICT(key) DO UPDATE SET value = '5'").run();
     db.prepare("DELETE FROM settings WHERE key IN ('quiet_from', 'quiet_to')").run();
     db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_11_interval5', '1')").run();
-    return true;
   }
-  return false;
+  // 2026-11-29: zasady o lekach i adopcji zwierząt dopisane do zapisanych (własnych) zasad strony.
+  if (!has('migr_2026_11_rules_leki')) {
+    const cur = db.prepare("SELECT value FROM settings WHERE key = 'page_rules'").get();
+    if (cur && !/leki/i.test(cur.value)) {
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'page_rules'").run(`${cur.value.trimEnd()}\n${AUTO_RULES_ADD}`);
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_11_rules_leki', '1')").run();
+  }
+  return true;
 }
 
 export function getSettings() {
