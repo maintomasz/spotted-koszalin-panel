@@ -644,6 +644,25 @@ function renderThreads(items) {
     if (prev) prev.after(c.el); else main.prepend(c.el);
     prev = c.el;
   }
+  // Pasek na górze: zamknięcie wszystkich rozmów jednym kliknięciem.
+  let head = $('#threadsHead', main);
+  if (!head) {
+    head = document.createElement('div');
+    head.id = 'threadsHead';
+    head.className = 'card list-head';
+    head.innerHTML = '<span class="stat"></span><button class="btn danger small">🧹 Zamknij wszystkie</button>';
+    $('button', head).onclick = (e) => {
+      if (!confirm('Zamknąć wszystkie otwarte rozmowy?\n\nZnikną z „Rozmów”, ale cała historia zostaje w „Skrzynce”. Gdy ktoś napisze ponownie, rozmowa wróci.')) return;
+      act1(e.target, async () => {
+        const r = await api('/api/threads/close-all', { body: {} });
+        toast(`🧹 Zamknięto ${r.closed} rozmów`);
+        await refreshStatus();
+        render();
+      });
+    };
+  }
+  $('.stat', head).innerHTML = `Otwarte rozmowy: <b>${items.length}</b>`;
+  main.prepend(head);
 }
 
 function bubble(m) {

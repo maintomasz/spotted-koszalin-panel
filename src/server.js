@@ -383,6 +383,12 @@ app.post('/api/threads/:psid/reply', async (req, res) => {
   }
 });
 
+// Zamyka naraz wszystkie otwarte rozmowy (historia wiadomości zostaje w „Skrzynce”).
+app.post('/api/threads/close-all', (_req, res) => {
+  const r = db.prepare("UPDATE threads SET state = 'closed', updated_at = ? WHERE state = 'open'").run(Date.now());
+  res.json({ ok: true, closed: Number(r.changes) });
+});
+
 app.post('/api/threads/:psid/close', (req, res) => {
   const t = loadThread(req, res);
   if (!t) return;
