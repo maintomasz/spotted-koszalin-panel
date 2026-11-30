@@ -231,7 +231,7 @@ function fillCard(c, s) {
       <button class="btn primary" data-act="approve" title="Do kolejki publikacji"><span class="i">✅</span><span>Zatwierdź</span></button>
       <button class="btn danger" data-act="reject-quick" title="Odrzuć i wyślij wiadomość z szablonu"><span class="i">⛔</span><span>Odrzuć</span></button>
       <button class="btn money" data-act="commercial" title="Komercyjne – wyślij ofertę reklamy"><span class="i">💰</span><span>Reklama</span></button>
-      <button class="btn danger" data-act="reject" title="Odrzuć i dopisz powód"><span class="i">✍️</span><span>Odrzuć z powodem</span></button>
+      <button class="btn" data-act="handled" title="Zamknij – zdejmij kartę bez wysyłania wiadomości"><span class="i">✖️</span><span>Zamknij</span></button>
       <button class="btn" data-act="approve-now" title="Opublikuj teraz, z pominięciem kolejki"><span class="i">🚀</span><span>Opublikuj od razu</span></button>
       <button class="btn" data-act="to-thread" title="To pytanie do admina – przenieś do Rozmów"><span class="i">💬</span><span>Rozmowa</span></button>
     </div>`}
@@ -357,7 +357,7 @@ function fillCard(c, s) {
         <button class="btn" data-act="reject">✍️ Odrzuć z powodem</button></div>`;
       return;
     }
-    if (act === 'handled') return decide(a, 'handled', {}, '✋ Oznaczono jako obsłużone');
+    if (act === 'handled') return decide(a, 'handled', {}, '✖️ Zamknięto');
     if (act === 'to-thread') return decide(a, 'to-thread', {}, '💬 Przeniesiono do „Rozmów”');
   };
 }
@@ -652,7 +652,7 @@ function renderThreads(items) {
     head.className = 'card list-head';
     head.innerHTML = '<span class="stat"></span><button class="btn danger small">🧹 Zamknij wszystkie</button>';
     $('button', head).onclick = (e) => {
-      if (!confirm('Zamknąć wszystkie otwarte rozmowy?\n\nZnikną z „Rozmów”, ale cała historia zostaje w „Skrzynce”. Gdy ktoś napisze ponownie, rozmowa wróci.')) return;
+      if (!confirm('Zamknąć wszystkie otwarte rozmowy?\n\nZnikną z „Rozmów”, ale wiadomości zostają w skrzynce strony na Facebooku. Gdy ktoś napisze ponownie, rozmowa wróci.')) return;
       act1(e.target, async () => {
         const r = await api('/api/threads/close-all', { body: {} });
         toast(`🧹 Zamknięto ${r.closed} rozmów`);
