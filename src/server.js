@@ -129,6 +129,13 @@ const LISTS = {
   auto: "(',' || flags || ',') LIKE '%,auto%' ORDER BY decided_at DESC LIMIT 200",
 };
 
+// Koszt AI od wybranej chwili (?from=znacznik czasu w ms), np. „od czwartku rano”.
+app.get('/api/cost', (req, res) => {
+  const from = Number(req.query.from) || Date.now() - 7 * 24 * 3600 * 1000;
+  const r = db.prepare('SELECT COALESCE(SUM(ai_cost_usd),0) AS usd, COUNT(*) AS n FROM submissions WHERE created_at >= ?').get(from);
+  res.json({ from, usd: r.usd, submissions: r.n });
+});
+
 app.get('/api/status', (_req, res) => {
   const since = Date.now() - 30 * 24 * 3600 * 1000;
   const cost = db.prepare('SELECT COALESCE(SUM(ai_cost_usd),0) AS c, COUNT(*) AS n FROM submissions WHERE created_at > ?').get(since);
