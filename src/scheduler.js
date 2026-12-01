@@ -124,6 +124,12 @@ async function runAi() {
     (async () => {
       const sub = getSubmission(id);
       const startedVersion = sub.updated_at;
+      // Oszczędność: wiadomości ze zdjęciami lub wideo ocenia tylko moderator (AI ich nie analizuje).
+      if (sub.has_video || (sub.attachments || []).some((a) => a.type === 'image' || a.type === 'video' || a.type === 'image_error')) {
+        updateSubmission(id, { ai_status: 'skipped', ai_result: null, ai_error: null });
+        aiBusy--;
+        return;
+      }
       try {
         // Kontekst: wcześniejsze zgłoszenia tej osoby z 24 h – żeby AI rozpoznało ciąg dalszy rozmowy.
         const history = sub.sender_id

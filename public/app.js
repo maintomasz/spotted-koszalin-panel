@@ -189,8 +189,10 @@ function fillCard(c, s) {
   const images = (s.attachments || []).filter((a) => a.type === 'image' && a.file);
   const otherAtt = (s.attachments || []).filter((a) => a.type !== 'image' && a.type !== 'video');
   const aiPending = s.ai_status === 'pending' || s.ai_status === 'running';
-  const verdict = aiPending ? 'pending' : s.ai_status === 'error' ? 'error' : ai?.verdict || 'manual_check';
-  const verdictLabel = aiPending ? '<span class="spinner"></span> AI ocenia…' : s.ai_status === 'error' ? '⚠️ Błąd AI' : VERDICT[verdict];
+  const skipped = s.ai_status === 'skipped';
+  const verdict = aiPending ? 'pending' : s.ai_status === 'error' ? 'error' : skipped ? 'manual_check' : ai?.verdict || 'manual_check';
+  const verdictLabel = aiPending ? '<span class="spinner"></span> AI ocenia…' : s.ai_status === 'error' ? '⚠️ Błąd AI'
+    : skipped ? `${s.has_video ? '🎬' : '📷'} Bez oceny AI – sprawdź sam` : VERDICT[verdict];
   const suggested = ai && ai.suggested_text ? ai.suggested_text : s.original_text;
   const changed = !!(ai?.suggested_text && ai.suggested_text.trim() !== (s.original_text || '').trim());
   const notes = new Map((ai?.image_notes || []).map((n) => [n.image_number, n]));
