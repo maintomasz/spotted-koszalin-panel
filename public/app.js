@@ -1053,8 +1053,9 @@ async function renderSettings() {
       <h2>Stan systemu</h2>
       <div class="stat">Facebook: <b>${status.fb ? 'połączony ✅' : 'niepodłączony (tryb demo – posty nie trafiają na FB)'}</b></div>
       <div class="stat">AI: <b>${status.ai ? esc(status.model) + ' ✅' : 'brak klucza Anthropic (tryb demo – prosta ocena słownikowa)'}</b></div>
-      <div class="stat">Koszt AI w ostatnich 30 dniach: <b>${(status.cost30d || 0).toFixed(2)} $</b> za ${status.count30d} zgłoszeń
-        ${status.count30d ? `(średnio ${((status.cost30d || 0) / status.count30d * 100).toFixed(2)} centa)` : ''}</div>
+      <div class="stat">Koszt AI ${status.costReset ? `od wyzerowania (${fmt(status.costFrom)})` : 'w ostatnich 30 dniach'}: <b>${(status.cost30d || 0).toFixed(2)} $</b> za ${status.count30d} zgłoszeń
+        ${status.count30d ? `(średnio ${((status.cost30d || 0) / status.count30d * 100).toFixed(2)} centa)` : ''}
+        <button class="ghost small" id="costReset">Wyzeruj licznik</button></div>
       <div class="actions"><button class="btn" id="fbcheck">Sprawdź połączenie z Facebookiem</button></div>
       <div id="fbresult"></div>
     </div>
@@ -1168,6 +1169,10 @@ async function renderSettings() {
     }
     $('#fbresult').innerHTML = `<div class="sub-panel stat">${rows.map((r) => `<div>${r}</div>`).join('')}</div>`;
   });
+  $('#costReset').onclick = (e) => {
+    if (!confirm('Wyzerować licznik kosztów AI? Liczenie zacznie się od teraz.')) return;
+    act1(e.target, async () => { await api('/api/cost/reset', { body: {} }); await refreshStatus(); toast('Licznik kosztów wyzerowany'); renderSettings(); });
+  };
   $('#save').onclick = (e) => act1(e.target, async () => {
     settingsCache = await api('/api/settings', { method: 'PUT', body: {
       interval_minutes: $('#interval').value,

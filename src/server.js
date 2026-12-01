@@ -136,12 +136,19 @@ app.get('/api/cost', (req, res) => {
   res.json({ from, usd: r.usd, submissions: r.n });
 });
 
+// Zerowanie licznika kosztów AI w panelu (dane zgłoszeń zostają, liczymy tylko od tej chwili).
+const costResetAt = () => Number(db.prepare("SELECT value FROM settings WHERE key = 'cost_reset_at'").get()?.value) || 0;
+app.post('/api/cost/reset', (_req, res) => {
+  db.prepare("INSERT INTO settings (key, value) VALUES ('cost_reset_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(Date.now()));
+  res.json({ ok: true });
+});
+
 app.get('/api/status', (_req, res) => {
-  const since = Date.now() - 30 * 24 * 3600 * 1000;
+  const since = Math.max(Date.now() - 30 * 24 * 3600 * 1000, costResetAt());
   const cost = db.prepare('SELECT COALESCE(SUM(ai_cost_usd),0) AS c, COUNT(*) AS n FROM submissions WHERE created_at > ?').get(since);
   res.json({
     fb: fbEnabled(), ai: aiEnabled(), model: AI_MODEL, pageId: process.env.FB_PAGE_ID || null,
-    cost30d: cost.c, count30d: cost.n,
+    cost30d: cost.c, count30d: cost.n, costFrom: since, costReset: since === costResetAt(),
     counts: {
       ...Object.fromEntries(Object.keys(LISTS).map((k) => [k,
         db.prepare(`SELECT COUNT(*) AS n FROM submissions WHERE ${LISTS[k].split(' ORDER BY')[0]}`).get().n])),

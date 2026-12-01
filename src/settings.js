@@ -183,6 +183,8 @@ export function migrateSettings() {
     }
     db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_11_rules_korki', '1')").run();
   }
+  // 2026-12-01: licznik kosztów AI wyzerowany na prośbę moderatora (liczymy od chwili wdrożenia).
+  if (!has('cost_reset_at')) db.prepare("INSERT INTO settings (key, value) VALUES ('cost_reset_at', ?)").run(String(Date.now()));
   return true;
 }
 
