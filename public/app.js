@@ -1053,8 +1053,9 @@ async function renderSettings() {
       <h2>Stan systemu</h2>
       <div class="stat">Facebook: <b>${status.fb ? 'połączony ✅' : 'niepodłączony (tryb demo – posty nie trafiają na FB)'}</b></div>
       <div class="stat">AI: <b>${status.ai ? esc(status.model) + ' ✅' : 'brak klucza Anthropic (tryb demo – prosta ocena słownikowa)'}</b></div>
-      <div class="stat">Koszt AI ${status.costReset ? `od wyzerowania (${fmt(status.costFrom)})` : 'w ostatnich 30 dniach'}: <b>${(status.cost30d || 0).toFixed(2)} $</b> za ${status.count30d} zgłoszeń
-        ${status.count30d ? `(średnio ${((status.cost30d || 0) / status.count30d * 100).toFixed(2)} centa)` : ''}
+      <div class="stat">Koszt AI ${status.costReset ? `od wyzerowania (${fmt(status.costFrom)})` : 'w ostatnich 30 dniach'}: <b>${(status.cost30d || 0).toFixed(2)} $</b> · AI oceniło <b>${status.costAi}</b> z ${status.count30d} wiadomości
+        ${status.costAi ? `(średnio ${(status.cost30d / status.costAi * 100).toFixed(1)} centa za ocenioną)` : ''}
+        <br>📅 Średnio dziennie: <b>${(status.cost30d / status.costDays).toFixed(2)} $</b> · <b>${Math.round(status.costAi / status.costDays)}</b> wiadomości ocenionych przez AI (wszystkich przychodzi ${Math.round(status.count30d / status.costDays)})
         <button class="ghost small" id="costReset">Wyzeruj licznik</button></div>
       <div class="actions"><button class="btn" id="fbcheck">Sprawdź połączenie z Facebookiem</button></div>
       <div id="fbresult"></div>

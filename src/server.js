@@ -145,10 +145,11 @@ app.post('/api/cost/reset', (_req, res) => {
 
 app.get('/api/status', (_req, res) => {
   const since = Math.max(Date.now() - 30 * 24 * 3600 * 1000, costResetAt());
-  const cost = db.prepare('SELECT COALESCE(SUM(ai_cost_usd),0) AS c, COUNT(*) AS n FROM submissions WHERE created_at > ?').get(since);
+  const cost = db.prepare('SELECT COALESCE(SUM(ai_cost_usd),0) AS c, COUNT(*) AS n, COALESCE(SUM(ai_cost_usd > 0),0) AS ai FROM submissions WHERE created_at >= ?').get(since);
+  const costDays = Math.max(1, (Date.now() - since) / (24 * 3600 * 1000)); // poniżej doby nie zawyżamy średniej
   res.json({
     fb: fbEnabled(), ai: aiEnabled(), model: AI_MODEL, pageId: process.env.FB_PAGE_ID || null,
-    cost30d: cost.c, count30d: cost.n, costFrom: since, costReset: since === costResetAt(),
+    cost30d: cost.c, count30d: cost.n, costFrom: since, costAi: cost.ai, costDays, costReset: since === costResetAt(),
     counts: {
       ...Object.fromEntries(Object.keys(LISTS).map((k) => [k,
         db.prepare(`SELECT COUNT(*) AS n FROM submissions WHERE ${LISTS[k].split(' ORDER BY')[0]}`).get().n])),
