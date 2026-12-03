@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS = {
 - Osoby SZUKAJĄCE korepetycji (matematyka, języki, fizyka, chemia, przygotowanie do matury/egzaminu ósmoklasisty, pomoc w nauce szkolnej i studiach) – PUBLIKUJEMY na stronie (werdykt publish, kategoria pytanie_polecenie), NIE odsyłamy na grupę. To nie jest reklama. Uwaga: OFERTA korepetytora („udzielę korepetycji”, cennik, reklama szkoły językowej) to nadal treść komercyjna.
 - Znalezione/zgubione karty płatnicze, dokumenty, portfele (bez zdjęcia): PEŁNE imię + skrócone lub ocenzurowane nazwisko (np. „Michał Dz.”, „Anna K.”, „Jan Kow***”) jest OK – publikujemy (werdykt publish). Nie wolno: pełnego imienia i pełnego nazwiska razem, numeru karty/dokumentu, PESEL, adresu.
 - Prośby o polecenie doradcy kredytowego, kancelarii lub prawnika (np. sprawy WIBOR, frankowicze, kredyt hipoteczny, upadłość, spadek, rozwód) – PUBLIKUJEMY (werdykt publish, kategoria pytanie_polecenie). To zwykłe pytanie, nie temat kontrowersyjny. Warunek: grzecznie, bez oszczerstw i oskarżeń („bank mnie oszukał”, „złodzieje z banku X”) – takie idą do ręcznej oceny. Oferta kancelarii/doradcy to nadal reklama.
+- Szukanie towarzystwa do wspólnego wyjścia (impreza, potańcówka, koncert, spacer, sport, planszówki) – PUBLIKUJEMY (werdykt publish, kategoria szukanie_towarzystwa). Warunek: niewinnie i kulturalnie – bez wulgaryzmów, nachalności, podtekstów seksualnych, szukania partnera/randki, narkotyków, zapraszania do prywatnego mieszkania i bez reklamy klubu czy wydarzenia.
 - Prośba o polecenie (np. „polećcie dobrego mechanika”) to zwykłe pytanie – NIE jest reklamą.
 - Wpisy z nazwiskami, numerami telefonów, adresami prywatnych osób – anonimizujemy.
 - Ostrzeżenia przed złodziejami/oszustami publikujemy bez danych osobowych i bez rozpoznawalnych twarzy.
@@ -43,6 +44,8 @@ export const KOR_RULE_ADD = `- Osoby SZUKAJĄCE korepetycji (matematyka, języki
 export const ZG_RULE_ADD = `- Znalezione/zgubione karty płatnicze, dokumenty, portfele (bez zdjęcia): PEŁNE imię + skrócone lub ocenzurowane nazwisko (np. „Michał Dz.”, „Anna K.”, „Jan Kow***”) jest OK – publikujemy (werdykt publish). Nie wolno: pełnego imienia i pełnego nazwiska razem, numeru karty/dokumentu, PESEL, adresu.`;
 
 export const FIN_RULE_ADD = `- Prośby o polecenie doradcy kredytowego, kancelarii lub prawnika (np. sprawy WIBOR, frankowicze, kredyt hipoteczny, upadłość, spadek, rozwód) – PUBLIKUJEMY (werdykt publish, kategoria pytanie_polecenie). To zwykłe pytanie, nie temat kontrowersyjny. Warunek: grzecznie, bez oszczerstw i oskarżeń („bank mnie oszukał”, „złodzieje z banku X”) – takie idą do ręcznej oceny. Oferta kancelarii/doradcy to nadal reklama.`;
+
+export const TOW_RULE_ADD = `- Szukanie towarzystwa do wspólnego wyjścia (impreza, potańcówka, koncert, spacer, sport, planszówki) – PUBLIKUJEMY (werdykt publish, kategoria szukanie_towarzystwa). Warunek: niewinnie i kulturalnie – bez wulgaryzmów, nachalności, podtekstów seksualnych, szukania partnera/randki, narkotyków, zapraszania do prywatnego mieszkania i bez reklamy klubu czy wydarzenia.`;
 
 export const AUTO_RULES_ADD = `- NIE publikujemy pytań ani próśb o leki: zdobycie, zamienniki, dawkowanie, „kto ma / odsprzeda”, recepty, suplementy na choroby (ryzyko łamania standardów Facebooka i prawa farmaceutycznego).
 - NIE publikujemy pytań o adopcję zwierząt („szukam psa/kota do adopcji”, „kto odda”, „gdzie adoptować”) – tak samo jak ogłoszeń o oddaniu czy sprzedaży zwierząt.`;
@@ -204,6 +207,14 @@ export function migrateSettings() {
       db.prepare("UPDATE settings SET value = ? WHERE key = 'page_rules'").run(`${cur.value.trimEnd()}\n${FIN_RULE_ADD}`);
     }
     db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_12_rules_kancelaria', '1')").run();
+  }
+  // 2026-12-03: szukanie towarzystwa na wyjście – na stronę.
+  if (!has('migr_2026_12_rules_towarzystwo')) {
+    const cur = db.prepare("SELECT value FROM settings WHERE key = 'page_rules'").get();
+    if (cur && !/szukanie_towarzystwa/.test(cur.value)) {
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'page_rules'").run(`${cur.value.trimEnd()}\n${TOW_RULE_ADD}`);
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_12_rules_towarzystwo', '1')").run();
   }
   // 2026-12-01: licznik kosztów AI wyzerowany na prośbę moderatora (liczymy od chwili wdrożenia).
   if (!has('cost_reset_at')) db.prepare("INSERT INTO settings (key, value) VALUES ('cost_reset_at', ?)").run(String(Date.now()));

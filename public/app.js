@@ -30,7 +30,7 @@ function quickReplies(suggested, act) {
 }
 const inboxUrl = () => `https://business.facebook.com/latest/inbox/all/${status.pageId ? `?asset_id=${encodeURIComponent(status.pageId)}` : ''}`;
 const CATEGORY = {
-  pytanie_polecenie: 'pytanie / polecenie', pomoc_dorazna: '🆘 pilna pomoc', zgubione_znalezione: 'zgubione / znalezione', zwierzeta: 'zwierzęta',
+  pytanie_polecenie: 'pytanie / polecenie', pomoc_dorazna: '🆘 pilna pomoc', szukanie_towarzystwa: 'szukanie towarzystwa', zgubione_znalezione: 'zgubione / znalezione', zwierzeta: 'zwierzęta',
   ostrzezenie: 'ostrzeżenie', spotted: 'spotted', podziekowanie: 'podziękowanie', skarga_problem: 'skarga / problem',
   wydarzenie: 'wydarzenie', komercyjne: 'komercyjne', inne: 'inne',
 };
@@ -931,7 +931,7 @@ function renderList(items) {
     ? `<div class="card auto-head">
         <label class="switch-row"><input type="checkbox" id="autoToggle" ${autoOn ? 'checked' : ''}>
           <span><b>${autoOn ? '🟢 Automat WŁĄCZONY' : '🔴 Automat WYŁĄCZONY'}</b><br>
-          <span class="stat">AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Każdy taki post czeka w kolejce min. 15 min – możesz go tu wstrzymać albo usunąć już po publikacji.</span></span>
+          <span class="stat">AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Każdy taki post czeka w kolejce min. 15 min – możesz go tu wstrzymać albo usunąć już po publikacji.</span></span>
         </label></div>`
     : tab === 'queued' && settingsCache
     ? `<div class="card stat">Odstęp między postami: <b>${esc(settingsCache.interval_minutes)} min</b>
