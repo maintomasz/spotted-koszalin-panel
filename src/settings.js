@@ -207,6 +207,11 @@ export function migrateSettings() {
   }
   // 2026-12-01: licznik kosztów AI wyzerowany na prośbę moderatora (liczymy od chwili wdrożenia).
   if (!has('cost_reset_at')) db.prepare("INSERT INTO settings (key, value) VALUES ('cost_reset_at', ?)").run(String(Date.now()));
+  // 2026-12-03: licznik kosztów ma liczyć od 1 grudnia, od północy czasu polskiego.
+  if (!has('migr_2026_12_cost_from_midnight')) {
+    db.prepare("UPDATE settings SET value = ? WHERE key = 'cost_reset_at'").run(String(Date.parse('2026-12-01T00:00:00+01:00')));
+    db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_12_cost_from_midnight', '1')").run();
+  }
   return true;
 }
 
