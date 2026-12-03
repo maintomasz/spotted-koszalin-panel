@@ -136,6 +136,31 @@ app.get('/api/cost', (req, res) => {
   res.json({ from, usd: r.usd, submissions: r.n });
 });
 
+// Licznik dzienny (czas polski): ile wiadomości przyszło, ile załatwiono i ile z tego puścił automat. Najnowszy dzień pierwszy.
+app.get('/api/daily', (_req, res) => {
+  const dayFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Warsaw' }); // RRRR-MM-DD
+  const today = dayFmt.format(Date.now());
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(`${today}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - i);
+    return { day: d.toISOString().slice(0, 10), received: 0, processed: 0, auto: 0 };
+  });
+  const byDay = new Map(days.map((d) => [d.day, d]));
+  const since = Date.now() - 8 * 24 * 3600 * 1000;
+  const rows = db.prepare(`SELECT created_at, decided_at, status, flags FROM submissions
+    WHERE source = 'facebook' AND (created_at > ? OR decided_at > ?)`).all(since, since);
+  for (const r of rows) {
+    const got = byDay.get(dayFmt.format(r.created_at));
+    if (got) got.received++;
+    if (!r.decided_at || r.status === 'new') continue;
+    const done = byDay.get(dayFmt.format(r.decided_at));
+    if (!done) continue;
+    done.processed++;
+    if (String(r.flags || '').split(',').includes('auto')) done.auto++;
+  }
+  res.json(days);
+});
+
 // Zerowanie licznika kosztów AI w panelu (dane zgłoszeń zostają, liczymy tylko od tej chwili).
 const costResetAt = () => Number(db.prepare("SELECT value FROM settings WHERE key = 'cost_reset_at'").get()?.value) || 0;
 app.post('/api/cost/reset', (_req, res) => {

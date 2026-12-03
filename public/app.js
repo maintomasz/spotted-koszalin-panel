@@ -1060,6 +1060,10 @@ async function renderSettings() {
       <div class="actions"><button class="btn" id="fbcheck">Sprawdź połączenie z Facebookiem</button></div>
       <div id="fbresult"></div>
     </div>
+    <div class="card">
+      <h2>📬 Wiadomości dziennie</h2>
+      <div id="dailyBody"><span class="spinner"></span></div>
+    </div>
     <div class="card" id="statsCard">
       <h2>📊 Zgodność AI z Twoimi decyzjami</h2>
       <div class="stat">Panel anonimowo zapisuje, co proponowało AI, a co Ty zdecydowałeś (bez treści i danych osób). Po kilku tygodniach zobaczysz, czy automatyczna publikacja ma sens.</div>
@@ -1150,6 +1154,20 @@ async function renderSettings() {
     $('#statsBody').innerHTML = renderStats(st);
   };
   $('#statsCard').addEventListener('click', (e) => { const b = e.target.closest('[data-days]'); if (b) loadStats(Number(b.dataset.days)); });
+  api('/api/daily').then((days) => {
+    const full = days.slice(1).filter((d) => d.received || d.processed); // bez dzisiejszego, niepełnego dnia
+    const avg = (k) => (full.length ? Math.round(full.reduce((n, d) => n + d[k], 0) / full.length) : '–');
+    const name = (d, i) => (i === 0 ? 'Dziś' : i === 1 ? 'Wczoraj' : new Date(`${d.day}T12:00:00`).toLocaleDateString('pl-PL', { weekday: 'short', day: '2-digit', month: '2-digit' }));
+    $('#dailyBody').innerHTML = `
+      <div class="kpis">
+        <div class="kpi"><div class="kpi-v">${days[0].received}</div><div class="kpi-l">przyszło dziś (średnio ${avg('received')} dziennie)</div></div>
+        <div class="kpi"><div class="kpi-v">${days[0].processed}</div><div class="kpi-l">załatwiono dziś (średnio ${avg('processed')} dziennie)</div></div>
+      </div>
+      <div class="table-wrap"><table class="matrix">
+        <tr><th></th><th>Przyszło</th><th>Załatwiono</th><th>w tym 🤖 automat</th></tr>
+        ${days.map((d, i) => `<tr><th>${name(d, i)}</th><td>${d.received}</td><td>${d.processed}</td><td>${d.auto}</td></tr>`).join('')}
+      </table></div>`;
+  }).catch(() => { $('#dailyBody').textContent = 'Nie udało się wczytać licznika.'; });
   loadStats(30).catch(() => { $('#statsBody').textContent = 'Nie udało się wczytać statystyk.'; });
   $('#fbcheck').onclick = (e) => act1(e.target, async () => {
     const d = await api('/api/fb-check');
