@@ -12,6 +12,7 @@ import { listOpenThreads, getThread, upsertThread, sendAndLog, logMessage, delet
 import { handleWebhook, addToInbox, createSubmission } from './inbox.js';
 import { nextSlot, reflowQueue, startWorkers, urgentSlot, reflowFrom, URGENT_CATEGORIES } from './scheduler.js';
 import { seedDemo } from './demo-seed.js';
+import { renderRedaction } from './redact.js';
 import { searchMailbox, personDetail, refreshPersonFromFacebook } from './mailbox.js';
 import { logDecision, forgetDecision, getStats } from './stats.js';
 import { siteEnabled, listJobs, jobAction, updateJob, pendingJobsCount, startSitePolling } from './site.js';
@@ -503,15 +504,22 @@ app.post('/api/submissions/:id/redact-suggest', async (req, res) => {
 });
 
 // Zapis zakrytej wersji (obraz wyrenderowany w przeglądarce). Oryginał zostaje do cofnięcia.
-app.post('/api/submissions/:id/redact', (req, res) => {
+app.post('/api/submissions/:id/redact', async (req, res) => {
   const sub = load(req, res, ['new', 'failed']);
   if (!sub) return;
   const f = findAttachment(sub, String(req.body.file || ''));
   if (!f) return res.status(404).json({ error: 'Nie ma takiego zdjęcia.' });
-  const buf = Buffer.from(String(req.body.data || ''), 'base64');
-  if (buf.length < 100 || buf[0] !== 0xff || buf[1] !== 0xd8) return res.status(400).json({ error: 'Nieprawidłowy obraz.' });
-  const saved = saveMedia(buf, 'image/jpeg');
+  const boxes = Array.isArray(req.body.boxes) ? req.body.boxes.slice(0, 100) : [];
+  if (!boxes.length) return res.status(400).json({ error: 'Nie ma nic do zakrycia.' });
   const orig = f.att.orig || f.att.file;
+  // Zakrycie nakłada serwer na oryginał w pełnej rozdzielczości (telefony potrafiły zapisać miniaturkę).
+  let buf;
+  try {
+    buf = await renderRedaction(path.join(MEDIA_DIR, path.basename(orig)), boxes);
+  } catch (err) {
+    return res.status(500).json({ error: 'Nie udało się zakryć zdjęcia: ' + err.message });
+  }
+  const saved = saveMedia(buf, 'image/jpeg');
   const origMime = f.att.origMime || f.att.mime;
   // Poprzednia zakryta wersja (nie oryginał) nie jest już potrzebna.
   if (f.att.orig && f.att.file !== f.att.orig) fs.rmSync(path.join(MEDIA_DIR, path.basename(f.att.file)), { force: true });

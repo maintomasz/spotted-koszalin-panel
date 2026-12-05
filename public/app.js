@@ -523,31 +523,6 @@ function openRedactor(sub, att, note, onSaved) {
   wrap.addEventListener('pointerup', endDrag);
   wrap.addEventListener('pointercancel', endDrag);
 
-  // --- Zapis: renderujemy zakrycie na pełnej rozdzielczości oryginału ---
-  const render = () => {
-    const cv = document.createElement('canvas');
-    cv.width = img.naturalWidth; cv.height = img.naturalHeight;
-    const ctx = cv.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-    for (const b of boxes) {
-      const x = Math.round(b.x * cv.width), y = Math.round(b.y * cv.height);
-      const w = Math.max(1, Math.round(b.w * cv.width)), h = Math.max(1, Math.round(b.h * cv.height));
-      if (b.style === 'pixelate') {
-        const block = Math.max(10, Math.round(Math.max(w, h) / 8));
-        const sw = Math.max(1, Math.ceil(w / block)), sh = Math.max(1, Math.ceil(h / block));
-        const tmp = document.createElement('canvas');
-        tmp.width = sw; tmp.height = sh;
-        tmp.getContext('2d').drawImage(cv, x, y, w, h, 0, 0, sw, sh);
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(tmp, 0, 0, sw, sh, x, y, w, h);
-        ctx.imageSmoothingEnabled = true;
-      } else {
-        ctx.fillStyle = '#000';
-        ctx.fillRect(x, y, w, h);
-      }
-    }
-    return cv.toDataURL('image/jpeg', 0.9).split(',')[1];
-  };
 
   ov.addEventListener('click', async (e) => {
     const a = e.target.closest('[data-r]');
@@ -576,7 +551,7 @@ function openRedactor(sub, att, note, onSaved) {
       if (!boxes.length) return setStatus('Nie ma nic do zakrycia – zaznacz fragment albo kliknij „Anuluj”.', 'bad');
       return act1(a, async () => {
         setStatus('<span class="spinner"></span> Zapisuję…');
-        const r = await api(`/api/submissions/${sub.id}/redact`, { body: { file: att.file, data: render(), boxes } });
+        const r = await api(`/api/submissions/${sub.id}/redact`, { body: { file: att.file, boxes } }); // zakrycie nakłada serwer na pełnej rozdzielczości
         att.orig = baseFile; att.boxes = boxes;
         onSaved(r.file, true);
         toast('🛡️ Zapisano – do posta pójdzie zakryta wersja');
