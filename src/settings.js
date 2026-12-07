@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS = {
 - Prośby o polecenie doradcy kredytowego, kancelarii lub prawnika (np. sprawy WIBOR, frankowicze, kredyt hipoteczny, upadłość, spadek, rozwód) – PUBLIKUJEMY (werdykt publish, kategoria pytanie_polecenie). To zwykłe pytanie, nie temat kontrowersyjny. Warunek: grzecznie, bez oszczerstw i oskarżeń („bank mnie oszukał”, „złodzieje z banku X”) – takie idą do ręcznej oceny. Oferta kancelarii/doradcy to nadal reklama.
 - Szukanie towarzystwa do wspólnego wyjścia (impreza, potańcówka, koncert, spacer, sport, planszówki) – PUBLIKUJEMY (werdykt publish, kategoria szukanie_towarzystwa). Warunek: niewinnie i kulturalnie – bez wulgaryzmów, nachalności, podtekstów seksualnych, szukania partnera/randki, narkotyków, zapraszania do prywatnego mieszkania i bez reklamy klubu czy wydarzenia.
 - Szukanie lokalu do kupienia lub wynajęcia pod działalność (np. „szukam lokalu pod salon beauty, ok. 40–50 m²”, „szukam lokalu pod gabinet/warsztat/biuro”) – PUBLIKUJEMY normalnie na stronie (werdykt publish, kategoria pytanie_polecenie), NIE odsyłamy na grupę. To prośba mieszkańca o pomoc, a nie reklama. Warunek: działalność nie jest gorsząca ani zakazana (np. sex shop, agencja towarzyska, dopalacze, hazard, sklep z alkoholem nocą) i wpis nie jest ofertą biura nieruchomości ani reklamą firmy. Ogłoszenia „wynajmę/sprzedam swój lokal” to nadal ogłoszenie drobne na grupę.
+- Osoba prywatna SZUKAJĄCA PRACY – oferuje samą siebie do pracy (np. „szukam dodatkowej pracy po 15:00, chętnie posprzątam, zrobię zakupy”, „szukam pracy jako kierowca”, „podejmę się drobnych prac”) – to ogłoszenie na grupę: werdykt reject, kategoria szukam_pracy, suggested_preset „grupa”. Takie wiadomości automat sam odsyła na grupę. NIE dotyczy: firm i ofert pracy od pracodawcy (reklama), szukania ludzi do jednorazowej pomocy (pomoc_dorazna), korepetycji.
 - Prośba o polecenie (np. „polećcie dobrego mechanika”) to zwykłe pytanie – NIE jest reklamą.
 - Wpisy z nazwiskami, numerami telefonów, adresami prywatnych osób – anonimizujemy.
 - Ostrzeżenia przed złodziejami/oszustami publikujemy bez danych osobowych i bez rozpoznawalnych twarzy.
@@ -47,6 +48,7 @@ export const ZG_RULE_ADD = `- Znalezione/zgubione karty płatnicze, dokumenty, p
 export const FIN_RULE_ADD = `- Prośby o polecenie doradcy kredytowego, kancelarii lub prawnika (np. sprawy WIBOR, frankowicze, kredyt hipoteczny, upadłość, spadek, rozwód) – PUBLIKUJEMY (werdykt publish, kategoria pytanie_polecenie). To zwykłe pytanie, nie temat kontrowersyjny. Warunek: grzecznie, bez oszczerstw i oskarżeń („bank mnie oszukał”, „złodzieje z banku X”) – takie idą do ręcznej oceny. Oferta kancelarii/doradcy to nadal reklama.`;
 
 export const LOK_RULE_ADD = `- Szukanie lokalu do kupienia lub wynajęcia pod działalność (np. „szukam lokalu pod salon beauty, ok. 40–50 m²”, „szukam lokalu pod gabinet/warsztat/biuro”) – PUBLIKUJEMY normalnie na stronie (werdykt publish, kategoria pytanie_polecenie), NIE odsyłamy na grupę. To prośba mieszkańca o pomoc, a nie reklama. Warunek: działalność nie jest gorsząca ani zakazana (np. sex shop, agencja towarzyska, dopalacze, hazard, sklep z alkoholem nocą) i wpis nie jest ofertą biura nieruchomości ani reklamą firmy. Ogłoszenia „wynajmę/sprzedam swój lokal” to nadal ogłoszenie drobne na grupę.`;
+export const PRACA_RULE_ADD = `- Osoba prywatna SZUKAJĄCA PRACY – oferuje samą siebie do pracy (np. „szukam dodatkowej pracy po 15:00, chętnie posprzątam, zrobię zakupy”, „szukam pracy jako kierowca”, „podejmę się drobnych prac”) – to ogłoszenie na grupę: werdykt reject, kategoria szukam_pracy, suggested_preset „grupa”. Takie wiadomości automat sam odsyła na grupę. NIE dotyczy: firm i ofert pracy od pracodawcy (reklama), szukania ludzi do jednorazowej pomocy (pomoc_dorazna), korepetycji.`;
 export const TOW_RULE_ADD = `- Szukanie towarzystwa do wspólnego wyjścia (impreza, potańcówka, koncert, spacer, sport, planszówki) – PUBLIKUJEMY (werdykt publish, kategoria szukanie_towarzystwa). Warunek: niewinnie i kulturalnie – bez wulgaryzmów, nachalności, podtekstów seksualnych, szukania partnera/randki, narkotyków, zapraszania do prywatnego mieszkania i bez reklamy klubu czy wydarzenia.`;
 
 export const AUTO_RULES_ADD = `- NIE publikujemy pytań ani próśb o leki: zdobycie, zamienniki, dawkowanie, „kto ma / odsprzeda”, recepty, suplementy na choroby (ryzyko łamania standardów Facebooka i prawa farmaceutycznego).
@@ -225,6 +227,14 @@ export function migrateSettings() {
       db.prepare("UPDATE settings SET value = ? WHERE key = 'page_rules'").run(`${cur.value.trimEnd()}\n${LOK_RULE_ADD}`);
     }
     db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_12_rules_lokal', '1')").run();
+  }
+  // 2026-12-07: osoby szukające pracy – automat odsyła na grupę.
+  if (!has('migr_2026_12_rules_praca')) {
+    const cur = db.prepare("SELECT value FROM settings WHERE key = 'page_rules'").get();
+    if (cur && !/szukam_pracy/.test(cur.value)) {
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'page_rules'").run(`${cur.value.trimEnd()}\n${PRACA_RULE_ADD}`);
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_12_rules_praca', '1')").run();
   }
   // 2026-12-01: licznik kosztów AI wyzerowany na prośbę moderatora (liczymy od chwili wdrożenia).
   if (!has('cost_reset_at')) db.prepare("INSERT INTO settings (key, value) VALUES ('cost_reset_at', ?)").run(String(Date.now()));

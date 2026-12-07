@@ -157,7 +157,7 @@ app.get('/api/daily', (_req, res) => {
     const done = byDay.get(dayFmt.format(r.decided_at));
     if (!done) continue;
     done.processed++;
-    if (String(r.flags || '').split(',').includes('auto')) done.auto++;
+    if (String(r.flags || '').split(',').some((f) => f === 'auto' || f === 'auto_grupa')) done.auto++;
   }
   res.json(days);
 });
@@ -336,7 +336,7 @@ app.post('/api/submissions/:id/preset', async (req, res) => {
 app.post('/api/submissions/:id/restore', (req, res) => {
   const sub = load(req, res, ['queued', 'rejected', 'handled', 'commercial', 'failed', 'conversation']);
   if (!sub) return;
-  const flags = String(sub.flags || '').split(',').filter(Boolean).map((f) => (f === 'auto' ? 'auto_stopped' : f)).join(',');
+  const flags = String(sub.flags || '').split(',').filter(Boolean).map((f) => (f === 'auto' ? 'auto_stopped' : f === 'auto_grupa' ? 'auto_grupa_stopped' : f)).join(',');
   updateSubmission(sub.id, { status: 'new', scheduled_at: null, flags });
   forgetDecision(sub.id);
   if (sub.status === 'queued') reflowQueue();

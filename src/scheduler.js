@@ -1,6 +1,6 @@
 // Kolejka: ocena AI w tle + publikowanie zatwierdzonych postów w odstępach czasu.
 import { db, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
-import { getSettings, fillPublishedTemplate, migrateSettings } from './settings.js';
+import { getSettings, fillPublishedTemplate, migrateSettings, getPresets } from './settings.js';
 import { analyzeSubmission, classifyFollowup, autoPublishCheck } from './ai.js';
 import { fbEnabled, publishPost, getPermalink, getUserName } from './facebook.js';
 import { sendAndLog, upsertThread, getThread, recentDecision, deleteMessagesWhere } from './threads.js';
@@ -72,6 +72,27 @@ export function autoBlockReason(sub, result) {
   if (sub.sender_id && db.prepare(`SELECT 1 FROM submissions WHERE sender_id = ? AND id != ? AND status IN ('rejected','commercial')
       AND decided_at > ?`).get(sub.sender_id, sub.id, Date.now() - 7 * 24 * 3600 * 1000)) return 'ta osoba miała niedawno odrzucenie';
   return null;
+}
+
+// Osoby szukające pracy: automat sam wysyła szablon „Do grupy” i zamyka zgłoszenie (widać je w zakładce 🤖 Auto).
+export async function maybeAutoRedirect(id, result) {
+  const settings = getSettings();
+  if (settings.auto_publish !== '1') return false;
+  if (result.category !== 'szukam_pracy' || result.suggested_preset !== 'grupa') return false;
+  const sub = getSubmission(id);
+  if (sub.source !== 'facebook' || !sub.sender_id || sub.status !== 'new') return false;
+  if (sub.has_video || (sub.attachments || []).length) return false;
+  if (Date.now() - sub.last_user_message_at > 23 * 3600 * 1000) return false;
+  const preset = getPresets(settings).find((p) => p.id === 'grupa');
+  if (!preset?.text?.trim()) return false;
+  const replyStatus = await sendAndLog(sub.sender_id, preset.text.trim(), { kind: 'preset_grupa', submissionId: id });
+  updateSubmission(id, {
+    status: 'rejected', decided_at: Date.now(), reply_sent: replyStatus,
+    flags: [...String(sub.flags || '').split(',').filter(Boolean), 'auto_grupa'].join(','),
+    ai_result: { ...sub.ai_result, auto_note: '🤖 Szuka pracy – automatycznie odesłane na grupę' },
+  });
+  console.log(`[Automat] #${id} odesłane na grupę (szuka pracy)`);
+  return true;
 }
 
 async function maybeAutoPublish(id, result) {
@@ -149,7 +170,8 @@ async function runAi() {
           updateSubmission(id, { status: 'conversation', decided_at: Date.now() });
           openThread(fresh.sender_id, { reason: 'conversation', summary: result.summary, preset: result.suggested_preset || null, submission_id: id, last_in_at: fresh.last_user_message_at, sender_name: fresh.sender_name });
         } else if (!changed) {
-          await maybeAutoPublish(id, result).catch((err) => console.error(`[Automat] #${id}:`, err.message));
+          const redirected = await maybeAutoRedirect(id, result).catch((err) => { console.error(`[Automat] #${id}:`, err.message); return false; });
+          if (!redirected) await maybeAutoPublish(id, result).catch((err) => console.error(`[Automat] #${id}:`, err.message));
         }
       } catch (err) {
         console.error(`[AI] zgłoszenie #${id}:`, err.message);

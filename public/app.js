@@ -906,7 +906,7 @@ function renderList(items) {
     ? `<div class="card auto-head">
         <label class="switch-row"><input type="checkbox" id="autoToggle" ${autoOn ? 'checked' : ''}>
           <span><b>${autoOn ? '🟢 Automat WŁĄCZONY' : '🔴 Automat WYŁĄCZONY'}</b><br>
-          <span class="stat">AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Każdy taki post czeka w kolejce min. 15 min – możesz go tu wstrzymać albo usunąć już po publikacji.</span></span>
+          <span class="stat">AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Osobom szukającym pracy samo odpisuje szablonem „Do grupy”. Każdy taki post czeka w kolejce min. 15 min – możesz go tu wstrzymać albo usunąć już po publikacji.</span></span>
         </label></div>`
     : tab === 'queued' && settingsCache
     ? `<div class="card stat">Odstęp między postami: <b>${esc(settingsCache.interval_minutes)} min</b>
@@ -989,8 +989,10 @@ function listCard(s) {
       meta = `<span>Opublikowano ${fmt(s.published_at)}</span>${fbLink()}`;
       actions = '<button class="btn danger" data-act="delete-pub">🗑 Usuń z Facebooka</button>';
     } else {
-      const st = flags.includes('deleted') ? '🗑 Usunięte z Facebooka' : flags.includes('auto_stopped') ? '✋ Wstrzymane przez Ciebie' : s.status;
-      meta = `<span>${st} · ${fmt(s.decided_at)}</span>`;
+      const st = flags.includes('deleted') ? '🗑 Usunięte z Facebooka' : flags.includes('auto_stopped') ? '✋ Wstrzymane przez Ciebie' : flags.includes('auto_grupa_stopped') ? '↩︎ Przywrócone przez Ciebie'
+        : flags.includes('auto_grupa') ? '👥 Odesłane na grupę' : s.status;
+      meta = `<span>${st} · ${fmt(s.decided_at)}</span>${flags.includes('auto_grupa') && s.reply_sent ? `<span>Wiadomość: ${esc(s.reply_sent)}</span>` : ''}`;
+      if (flags.includes('auto_grupa') && s.status === 'rejected') actions = '<button class="btn" data-act="restore">↩︎ Przywróć do decyzji</button>';
     }
     if (s.ai_result?.auto_note) meta += `<span class="stat">${esc(s.ai_result.auto_note)}</span>`;
   } else if (tab === 'queued') {
