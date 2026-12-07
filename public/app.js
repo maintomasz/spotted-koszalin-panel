@@ -906,7 +906,7 @@ function renderList(items) {
     ? `<div class="card auto-head">
         <label class="switch-row"><input type="checkbox" id="autoToggle" ${autoOn ? 'checked' : ''}>
           <span><b>${autoOn ? '🟢 Automat WŁĄCZONY' : '🔴 Automat WYŁĄCZONY'}</b><br>
-          <span class="stat">AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Osobom szukającym pracy samo odpisuje szablonem „Do grupy”. Każdy taki post czeka w kolejce min. 15 min – możesz go tu wstrzymać albo usunąć już po publikacji.</span></span>
+          <span class="stat">AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Osobom szukającym pracy i ogłoszeniom „kupię / sprzedam / oddam” samo odpisuje szablonem „Do grupy”. Każdy taki post czeka w kolejce min. 15 min – możesz go tu wstrzymać albo usunąć już po publikacji.</span></span>
         </label></div>`
     : tab === 'queued' && settingsCache
     ? `<div class="card stat">Odstęp między postami: <b>${esc(settingsCache.interval_minutes)} min</b>

@@ -74,11 +74,12 @@ export function autoBlockReason(sub, result) {
   return null;
 }
 
-// Osoby szukające pracy: automat sam wysyła szablon „Do grupy” i zamyka zgłoszenie (widać je w zakładce 🤖 Auto).
+// Osoby szukające pracy i ogłoszenia drobne (kupię/sprzedam/oddam): automat sam wysyła szablon „Do grupy” i zamyka zgłoszenie (widać je w zakładce 🤖 Auto).
 export async function maybeAutoRedirect(id, result) {
   const settings = getSettings();
   if (settings.auto_publish !== '1') return false;
-  if (result.category !== 'szukam_pracy' || result.suggested_preset !== 'grupa') return false;
+  const REDIRECT_NOTES = { szukam_pracy: 'Szuka pracy', ogloszenie_drobne: 'Ogłoszenie drobne (kupię/sprzedam/oddam)' };
+  if (!REDIRECT_NOTES[result.category] || result.suggested_preset !== 'grupa') return false;
   const sub = getSubmission(id);
   if (sub.source !== 'facebook' || !sub.sender_id || sub.status !== 'new') return false;
   if (sub.has_video || (sub.attachments || []).length) return false;
@@ -89,9 +90,9 @@ export async function maybeAutoRedirect(id, result) {
   updateSubmission(id, {
     status: 'rejected', decided_at: Date.now(), reply_sent: replyStatus,
     flags: [...String(sub.flags || '').split(',').filter(Boolean), 'auto_grupa'].join(','),
-    ai_result: { ...sub.ai_result, auto_note: '🤖 Szuka pracy – automatycznie odesłane na grupę' },
+    ai_result: { ...sub.ai_result, auto_note: `🤖 ${REDIRECT_NOTES[result.category]} – automatycznie odesłane na grupę` },
   });
-  console.log(`[Automat] #${id} odesłane na grupę (szuka pracy)`);
+  console.log(`[Automat] #${id} odesłane na grupę (${result.category})`);
   return true;
 }
 

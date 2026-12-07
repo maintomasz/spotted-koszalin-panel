@@ -39,7 +39,7 @@ const SCHEMA = {
     verdict: { type: 'string', enum: VERDICTS },
     category: {
       type: 'string',
-      enum: ['pytanie_polecenie', 'pomoc_dorazna', 'szukanie_towarzystwa', 'szukam_pracy', 'zgubione_znalezione', 'zwierzeta', 'ostrzezenie', 'spotted', 'podziekowanie',
+      enum: ['pytanie_polecenie', 'pomoc_dorazna', 'szukanie_towarzystwa', 'szukam_pracy', 'ogloszenie_drobne', 'zgubione_znalezione', 'zwierzeta', 'ostrzezenie', 'spotted', 'podziekowanie',
         'skarga_problem', 'wydarzenie', 'komercyjne', 'inne'],
     },
     summary: { type: 'string', description: 'Jedno krótkie zdanie po polsku: o co chodzi i dlaczego taki werdykt.' },
@@ -96,6 +96,7 @@ Werdykty:
 - "conversation" – to NIE jest treść do publikacji, tylko rozmowa z administracją strony: pytania do admina (jak dodać post, czy post przejdzie, kiedy będzie opublikowany, ile kosztuje reklama), powitania bez treści („hej”, „jest ktoś?”), odpowiedzi w trwającej rozmowie, podziękowania, prośby o usunięcie lub poprawienie opublikowanego posta, uwagi do działania strony. Moderator odpowie ręcznie ze skrzynki strony. Przy "conversation" zostaw suggested_text pusty, a w summary napisz, o co chodzi i co warto odpowiedzieć (jeśli to zapytanie o płatną reklamę – zaznacz, że to potencjalny klient).
 Kategoria "pomoc_dorazna": ktoś szuka ludzi do jednorazowej, krótkiej pomocy fizycznej (przeprowadzka, przeniesienie/wniesienie czegoś) – to NIE jest ogłoszenie na grupę ani oferta pracy firmy; zwykle verdict "publish". Ta sama kategoria: pilne pytania o weterynarza (kto jest otwarty dziś/w nocy, godziny przyjęć, polecenie weterynarza) – bez negatywnych opinii o weterynarzu verdict "publish".
 Kategoria "szukam_pracy": osoba prywatna oferuje SIEBIE do pracy lub szuka (dodatkowej) pracy – sprzątanie, opieka, zakupy, drobne prace, praca jako kierowca itp. Zawsze verdict "reject" i suggested_preset "grupa" (to ogłoszenie na grupę). NIE dotyczy firm/pracodawców szukających pracowników (to "commercial"), szukania ludzi do jednorazowej pomocy ("pomoc_dorazna") ani korepetycji.
+Kategoria "ogloszenie_drobne": osoba prywatna chce kupić, sprzedać, oddać, przyjąć lub zamienić rzecz (także link do OLX/Vinted). Zawsze verdict "reject" i suggested_preset "grupa". NIE dotyczy zwierząt (szablon "zwierzeta"), regularnej sprzedaży własnych wyrobów lub usług (to "commercial"), szukania mieszkania/lokalu do wynajęcia ani zgubionych/znalezionych rzeczy.
 Kategoria "szukanie_towarzystwa": ktoś szuka ekipy do wspólnego wyjścia lub zajęcia (impreza, tańce, spacer, sport) – bez podtekstu randkowego czy seksualnego.
 Uwaga: zapytanie o CENĘ reklamy to "conversation" (ktoś chce kupić reklamę), a "commercial" to próba darmowego opublikowania treści reklamowej.
 
