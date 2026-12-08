@@ -80,7 +80,7 @@ app.post('/webhook', express.raw({ type: '*/*', limit: '5mb' }), (req, res) => {
   handleWebhook(body).catch((e) => console.error('[Webhook]', e));
 });
 
-app.get('/health', (_req, res) => res.json({ ok: true }));
+app.get('/health', (_req, res) => res.json({ ok: true, uptime_s: Math.round(process.uptime()) }));
 
 // ---------- Publiczne strony (wymagane przez Meta) ----------
 const PAGES_DIR = path.join(here, '..', 'public-pages');
