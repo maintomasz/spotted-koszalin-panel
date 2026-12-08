@@ -41,7 +41,7 @@ export function reflowQueue() {
 // ---------- Automatyczna publikacja bardzo bezpiecznych postów tekstowych ----------
 // Czas na wycofanie: post z automatu czeka w kolejce co najmniej tyle, zanim wyjdzie na stronę.
 export const AUTO_VETO_MS = 15 * MIN;
-const AUTO_CATEGORIES = ['pytanie_polecenie', 'pomoc_dorazna', 'szukanie_towarzystwa', 'zgubione_znalezione', 'podziekowanie'];
+const AUTO_CATEGORIES = ['pytanie_polecenie', 'pomoc_dorazna', 'szukanie_towarzystwa', 'zgubione_znalezione', 'podziekowanie', 'spotted'];
 // Pilne prośby o pomoc (przeprowadzka, przeniesienie) – krótszy czas na wycofanie i miejsce na początku kolejki.
 export const URGENT_CATEGORIES = ['pomoc_dorazna'];
 const AUTO_VETO_URGENT_MS = 5 * MIN;
@@ -61,7 +61,8 @@ export function autoBlockReason(sub, result) {
   if (sub.status !== 'new') return 'zmienił się status';
   if (result.verdict !== 'publish') return 'AI nie dało ✅';
   if (!AUTO_CATEGORIES.includes(result.category)) return `kategoria ${result.category}`;
-  if ((result.issues || []).length) return 'AI widzi uwagi';
+  // Drobne uwagi ogólne (np. „pilnuj komentarzy”) nie blokują – blokuje każda uwaga o danych, tablicach, reklamie itp. albo poważniejsza.
+  if ((result.issues || []).some((i) => i.severity !== 'niski' || i.type !== 'inne')) return 'AI widzi uwagi';
   if (result.suggested_preset) return 'AI proponuje szablon';
   if (sub.has_video || (sub.attachments || []).length) return 'są załączniki';
   if (String(sub.flags || '').includes('author_edit')) return 'autor dopisywał';
