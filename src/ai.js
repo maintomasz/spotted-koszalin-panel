@@ -364,6 +364,7 @@ WYJĄTKI ustalone przez moderatora – te typy są safe=true, mimo że dotykają
 - prośba o opinię o firmie, pracodawcy lub placówce z nazwy (żłobek, przedszkole, szkoła, sklep, pracodawca – „jak się tam pracuje, jakie zarobki”) – samo neutralne pytanie, bez skarg i oskarżeń w treści; to nie jest skarga ani reklama;
 - szukanie lub polecenie lekarza, psychiatry, psychologa, terapeuty, także dla dziecka lub nastolatka, nawet gdy autor podaje swoje diagnozy – byle bez pytań o leki, recepty i dawkowanie;
 - podziękowanie dla pracownika służby lub instytucji opisanego tylko funkcją (np. „Pan sanitariusz z SOR 5.12”, „kierowca autobusu linii 6”) – bez nazwiska; drobne porównanie („miła odmiana”) to nie oskarżenie;
+- szukanie współlokatora lub współlokatorki do wspólnego wynajmu (także „szukam pani do wspólnego mieszkania, mam dwójkę dzieci”) – preferencja płci, dzieci, zwierzęta czy niepalenie to zwykła informacja, a nie dyskryminacja; safe=false tylko przy podtekście seksualnym/randkowym, „mieszkaniu za usługi”, prośbie o przelew lub zaliczkę albo wykluczaniu ze względu na narodowość, rasę czy religię;
 - przeprosiny kierowcy lub przechodnia za własne zachowanie (np. „przepraszam pieszych, którym wymusiłem pierwszeństwo”) – bez wskazywania innych osób.
 
 safe=false, jeśli JAKIKOLWIEK z punktów pasuje:
