@@ -1038,6 +1038,11 @@ async function renderSettings() {
       <div id="fbresult"></div>
     </div>
     <div class="card">
+      <h2>🔒 Bezpieczeństwo</h2>
+      <div class="stat">Zgubiłeś telefon albo podejrzewasz, że ktoś zna hasło? Wyloguj wszystkie urządzenia – także to. Potem zmień hasło ADMIN_PASSWORD w Coolify.</div>
+      <form method="post" action="/logout-all" class="actions" id="logoutAll"><button class="btn" type="submit">Wyloguj wszystkie urządzenia</button></form>
+    </div>
+    <div class="card">
       <h2>📬 Wiadomości dziennie</h2>
       <div id="dailyBody"><span class="spinner"></span></div>
     </div>
@@ -1146,6 +1151,7 @@ async function renderSettings() {
       </table></div>`;
   }).catch(() => { $('#dailyBody').textContent = 'Nie udało się wczytać licznika.'; });
   loadStats(30).catch(() => { $('#statsBody').textContent = 'Nie udało się wczytać statystyk.'; });
+  $('#logoutAll').addEventListener('submit', (e) => { if (!confirm('Wylogować wszystkie urządzenia? Trzeba będzie zalogować się od nowa.')) e.preventDefault(); });
   $('#fbcheck').onclick = (e) => act1(e.target, async () => {
     const d = await api('/api/fb-check');
     const ok = (b) => (b ? '✅' : '❌');
