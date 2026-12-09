@@ -154,11 +154,11 @@ app.get('/favicon.png', publicPage('favicon.png'));
 app.get(['/apple-touch-icon.png', '/apple-touch-icon-precomposed.png'], publicPage('apple-touch-icon.png'));
 
 // ---------- Logowanie ----------
-// Limit prób: 5 błędnych haseł z jednego adresu IP = blokada na 15 minut.
+// Limit prób: 3 błędne próby (hasło, kod albo passkey) z jednego adresu IP = blokada na 15 minut.
 // Do tego bezpiecznik dla ataku z wielu adresów naraz: 50 błędów w godzinę = logowanie wstrzymane na 15 minut
 // (zalogowane już urządzenia działają dalej).
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-const LOGIN_MAX_PER_IP = 5;
+const LOGIN_MAX_PER_IP = 3;
 const LOGIN_MAX_GLOBAL = 50;
 const loginFails = new Map(); // ip -> { count, first, blockedUntil }
 let globalFails = [];
