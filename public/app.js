@@ -1039,7 +1039,8 @@ async function renderSettings() {
     </div>
     <div class="card">
       <h2>🔒 Bezpieczeństwo</h2>
-      <div class="stat">Zgubiłeś telefon albo podejrzewasz, że ktoś zna hasło? Wyloguj wszystkie urządzenia – także to. Potem zmień hasło ADMIN_PASSWORD w Coolify.</div>
+      <div id="secBody"><span class="spinner"></span></div>
+      <div class="stat" style="margin-top:14px">To urządzenie pamięta logowanie przez 180 dni od ostatniego użycia panelu. Zgubiłeś telefon albo podejrzewasz, że ktoś zna hasło? Wyloguj wszystkie urządzenia – także to.</div>
       <form method="post" action="/logout-all" class="actions" id="logoutAll"><button class="btn" type="submit">Wyloguj wszystkie urządzenia</button></form>
     </div>
     <div class="card">
@@ -1152,6 +1153,7 @@ async function renderSettings() {
   }).catch(() => { $('#dailyBody').textContent = 'Nie udało się wczytać licznika.'; });
   loadStats(30).catch(() => { $('#statsBody').textContent = 'Nie udało się wczytać statystyk.'; });
   $('#logoutAll').addEventListener('submit', (e) => { if (!confirm('Wylogować wszystkie urządzenia? Trzeba będzie zalogować się od nowa.')) e.preventDefault(); });
+  loadSecurity();
   $('#fbcheck').onclick = (e) => act1(e.target, async () => {
     const d = await api('/api/fb-check');
     const ok = (b) => (b ? '✅' : '❌');
@@ -1352,3 +1354,97 @@ function jobEditForm(j) {
     <div class="row"><button class="btn primary grow" data-ja="save">💾 Zapisz zmiany</button><button class="btn" data-ja="cancel">Anuluj</button></div>
   </div>`;
 }
+
+// ---------- Bezpieczeństwo: passkey i kody z aplikacji „Hasła” ----------
+function deviceName() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+  if (/Macintosh/.test(ua)) return 'Mac';
+  if (/Android/.test(ua)) return 'Android';
+  if (/Windows/.test(ua)) return 'Windows';
+  return 'Urządzenie';
+}
+function recoveryBox(codes) {
+  return `<div class="sec-recovery">
+    <b>🧾 Kody awaryjne – zapisz je teraz (np. w notatce w „Hasłach” albo na kartce).</b>
+    <div class="stat">Każdy działa jeden raz, gdy nie masz telefonu. Więcej ich nie zobaczysz.</div>
+    <pre>${codes.map(esc).join('\n')}</pre>
+    <div class="actions"><button class="btn" data-sec="copy-recovery">📋 Skopiuj kody</button></div>
+  </div>`;
+}
+async function loadSecurity(extraHtml = '') {
+  const box = $('#secBody');
+  if (!box) return;
+  let s;
+  try { s = await api('/api/security'); } catch (err) { box.innerHTML = `<div class="error-text">${esc(err.message)}</div>`; return; }
+  const pkOk = window.passkey?.supported();
+  box.innerHTML = `
+    ${extraHtml}
+    ${s.totp ? `<div class="label">Aktualny kod z aplikacji „Hasła” – potrzebny do zmian poniżej</div>
+      <input id="secCode" class="sec-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="9">` : ''}
+    <h3 class="sec-h">🔑 Passkey (Face ID / Touch ID)</h3>
+    ${s.passkeys.length ? `<div class="sec-list">${s.passkeys.map((p) => `<div class="sec-item">
+        <span><b>${esc(p.name)}</b><br><span class="stat">dodany ${fmt(p.created)}${p.lastUsed ? ` · ostatnio ${fmt(p.lastUsed)}` : ''}</span></span>
+        <button class="btn" data-sec="pk-delete" data-id="${esc(p.id)}">Usuń</button></div>`).join('')}</div>`
+      : '<div class="stat">Brak. Dodaj passkey, a zalogujesz się samym Face ID – bez wpisywania hasła.</div>'}
+    ${pkOk ? `<div class="actions"><input id="pkName" type="text" value="${esc(deviceName())}" placeholder="Nazwa, np. iPhone" style="max-width:180px"><button class="btn" data-sec="pk-add">➕ Dodaj passkey na tym urządzeniu</button></div>`
+      : '<div class="stat">Ta przeglądarka nie obsługuje passkeyów.</div>'}
+    <h3 class="sec-h">🔢 Kody z aplikacji „Hasła”</h3>
+    ${s.totp ? `<div class="stat">Włączone ✅ · po haśle panel prosi o 6-cyfrowy kod. Kodów awaryjnych zostało: <b>${s.recoveryLeft}</b></div>
+      <div class="actions"><button class="btn" data-sec="recovery">Nowe kody awaryjne</button><button class="btn danger" data-sec="totp-off">Wyłącz kody</button></div>`
+      : `<div class="stat">Wyłączone. Po włączeniu samo hasło nie wystarczy – trzeba też kodu z iPhone'a.</div>
+      <div class="actions"><button class="btn" data-sec="totp-setup">Włącz kody</button></div><div id="totpSetup"></div>`}
+    ${!s.totp && !s.passkeys.length ? '<div class="stat sec-warn">⚠️ Teraz do panelu wpuszcza samo hasło.</div>' : ''}`;
+}
+const secCode = () => $('#secCode')?.value.trim() || '';
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-sec]');
+  if (!b) return;
+  const act = b.dataset.sec;
+  if (act === 'copy-recovery') {
+    await navigator.clipboard.writeText(b.closest('.sec-recovery').querySelector('pre').textContent);
+    toast('📋 Skopiowano kody awaryjne');
+    return;
+  }
+  await act1(b, async () => {
+    if (act === 'pk-add') {
+      const name = $('#pkName')?.value.trim() || deviceName();
+      const o = await api('/api/security/passkey/options', { body: { code: secCode() } });
+      const response = await window.passkey.create(o.options);
+      await api('/api/security/passkey', { body: { response, challengeId: o.challengeId, name } });
+      toast('🔑 Passkey dodany – inne urządzenia zostały wylogowane');
+      await loadSecurity();
+    } else if (act === 'pk-delete') {
+      if (!confirm('Usunąć ten passkey? Na tym urządzeniu nie zalogujesz się już nim.')) return;
+      await api(`/api/security/passkey/${encodeURIComponent(b.dataset.id)}/delete`, { body: { code: secCode() } });
+      toast('Usunięto passkey');
+      await loadSecurity();
+    } else if (act === 'totp-setup') {
+      const t = await api('/api/security/totp/setup', { body: {} });
+      const isApple = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
+      $('#totpSetup').innerHTML = `<div class="sec-setup">
+        <div class="stat"><b>1.</b> ${isApple ? 'Na tym urządzeniu kliknij przycisk – otworzy się aplikacja „Hasła”. Wybierz w niej wpis panelu (albo utwórz nowy).' : 'Zeskanuj kod aparatem iPhone’a – zaproponuje dodanie kodu do aplikacji „Hasła”.'}</div>
+        ${isApple ? `<div class="actions"><a class="btn" href="${esc(t.uri)}">📲 Dodaj do aplikacji „Hasła”</a></div>` : ''}
+        <img src="${t.qr}" alt="Kod QR do aplikacji z kodami" class="sec-qr">
+        <div class="stat">Albo wpisz klucz ręcznie: <code>${esc(t.secret)}</code></div>
+        <div class="stat" style="margin-top:10px"><b>2.</b> Wpisz kod, który pokazuje aplikacja:</div>
+        <div class="actions"><input id="totpFirst" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="6" style="max-width:140px"><button class="btn primary" data-sec="totp-confirm">Potwierdź i włącz</button></div>
+      </div>`;
+      b.style.display = 'none';
+    } else if (act === 'totp-confirm') {
+      const r = await api('/api/security/totp/enable', { body: { code: $('#totpFirst').value } });
+      toast('✅ Kody włączone – inne urządzenia zostały wylogowane');
+      await loadSecurity(recoveryBox(r.recoveryCodes));
+    } else if (act === 'recovery') {
+      if (!confirm('Utworzyć nowe kody awaryjne? Stare przestaną działać.')) return;
+      const r = await api('/api/security/recovery', { body: { code: secCode() } });
+      await loadSecurity(recoveryBox(r.recoveryCodes));
+    } else if (act === 'totp-off') {
+      if (!confirm('Wyłączyć kody z aplikacji? Kody awaryjne też przestaną działać.')) return;
+      await api('/api/security/totp/disable', { body: { code: secCode() } });
+      toast('Kody wyłączone');
+      await loadSecurity();
+    }
+  });
+});

@@ -16,6 +16,7 @@ import { renderRedaction } from './redact.js';
 import { searchMailbox, personDetail, refreshPersonFromFacebook } from './mailbox.js';
 import { logDecision, forgetDecision, getStats } from './stats.js';
 import { siteEnabled, listJobs, jobAction, updateJob, pendingJobsCount, startSitePolling } from './site.js';
+import * as sec from './security.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -47,23 +48,33 @@ if (IS_PROD && ADMIN_PASSWORD.length < 14) {
 }
 
 const sign = (v) => crypto.createHmac('sha256', SESSION_SECRET + SESSION_EPOCH).update(v).digest('hex');
-function makeToken() {
-  const exp = String(Date.now() + 30 * 24 * 3600 * 1000);
-  return `${exp}.${sign(exp)}`;
+// Zalogowane urządzenie (np. iPhone) pamięta logowanie przez 180 dni, a każde użycie panelu przedłuża ten czas.
+const SESSION_DAYS = 180;
+function makeToken(prefix = '', ms = SESSION_DAYS * 24 * 3600 * 1000) {
+  const exp = String(Date.now() + ms);
+  return `${prefix}${exp}.${sign(prefix + exp)}`;
 }
-function validToken(t) {
-  if (!t) return false;
-  const [exp, sig] = t.split('.');
-  if (!exp || !sig || sig.length !== 64) return false;
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(sign(exp)))) return false;
-  return Number(exp) > Date.now();
+// Zwraca czas wygaśnięcia ważnego tokenu albo 0.
+function validToken(t, prefix = '') {
+  if (!t || !t.startsWith(prefix)) return 0;
+  const [exp, sig] = t.slice(prefix.length).split('.');
+  if (!exp || !sig || sig.length !== 64) return 0;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(sign(prefix + exp)))) return 0;
+  return Number(exp) > Date.now() ? Number(exp) : 0;
 }
+const cookieFlags = `; Path=/; HttpOnly; SameSite=Strict${IS_PROD ? '; Secure' : ''}`;
+const sessionCookie = () => `sk_session=${makeToken()}${cookieFlags}; Max-Age=${SESSION_DAYS * 24 * 3600}`;
 function getCookie(req, name) {
   const m = (req.headers.cookie || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(name + '='));
   return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
 }
 const requireAuth = (req, res, next) => {
-  if (validToken(getCookie(req, 'sk_session'))) return next();
+  const exp = validToken(getCookie(req, 'sk_session'));
+  if (exp) {
+    // Przedłużamy zapamiętanie, gdy od wydania minął tydzień.
+    if (exp - Date.now() < (SESSION_DAYS - 7) * 24 * 3600 * 1000) res.append('Set-Cookie', sessionCookie());
+    return next();
+  }
   if (req.path.startsWith('/api/') || req.path.startsWith('/media/')) return res.status(401).json({ error: 'Zaloguj się' });
   return res.redirect('/login');
 };
@@ -158,7 +169,7 @@ function loginBlocked(ip) {
   const f = loginFails.get(ip);
   return f?.blockedUntil > now ? f.blockedUntil : 0;
 }
-function noteLoginFail(ip) {
+function noteLoginFail(ip, what = 'błędne hasło') {
   const now = Date.now();
   let f = loginFails.get(ip);
   if (!f || now - f.first > LOGIN_WINDOW_MS) f = { count: 0, first: now, blockedUntil: 0 };
@@ -172,7 +183,7 @@ function noteLoginFail(ip) {
     globalFails = [];
     console.warn('[Bezpieczeństwo] bardzo dużo błędnych logowań – logowanie wstrzymane na 15 minut');
   }
-  console.warn(`[Bezpieczeństwo] błędne hasło z ${ip} (${f.count}. próba)${f.blockedUntil ? ' – zablokowano na 15 min' : ''}`);
+  console.warn(`[Bezpieczeństwo] ${what} z ${ip} (${f.count}. próba)${f.blockedUntil ? ' – zablokowano na 15 min' : ''}`);
 }
 setInterval(() => {
   const now = Date.now();
@@ -180,12 +191,34 @@ setInterval(() => {
 }, 10 * 60 * 1000).unref();
 
 const LOGIN_HTML = fs.readFileSync(path.join(here, '..', 'public', 'login.html'), 'utf8');
+const LOGIN_ERRORS = {
+  blocked: 'Za dużo nieudanych prób. Spróbuj ponownie za 15 minut.',
+  1: 'Nieprawidłowe hasło.',
+  code: 'Nieprawidłowy kod.',
+  expired: 'Minęło za dużo czasu – wpisz hasło jeszcze raz.',
+  passkey_only: 'Hasło jest poprawne, ale panel wymaga passkeya. Użyj przycisku „Zaloguj passkeyem”.',
+};
+// Adres panelu do sprawdzania passkeyów. Na serwerze stały; lokalnie z adresu w przeglądarce.
+const PANEL_ORIGIN = process.env.PANEL_ORIGIN || (IS_PROD ? 'https://panel.spottedkoszalin.pl' : '');
+function rp(req) {
+  const origin = PANEL_ORIGIN || `${req.protocol}://${req.get('host')}`;
+  return { origin, rpID: new URL(origin).hostname };
+}
+function loggedIn(req, res, how) {
+  loginFails.delete(req.ip);
+  console.log(`[Bezpieczeństwo] zalogowano z ${req.ip} (${how})`);
+  res.append('Set-Cookie', sessionCookie());
+  res.append('Set-Cookie', `sk_pre=${cookieFlags}; Max-Age=0`);
+}
+// Skrypty strony logowania muszą być dostępne przed zalogowaniem.
+for (const f of ['login.js', 'webauthn.js']) app.get(`/${f}`, (_req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(here, '..', 'public', f)));
+const PRE = 'pre.'; // „hasło już podane, czekamy na kod” – ważne 5 minut
 app.get('/login', (req, res) => {
-  const msg = req.query.error === 'blocked'
-    ? 'Za dużo nieudanych prób. Spróbuj ponownie za 15 minut.'
-    : req.query.error ? 'Nieprawidłowe hasło.' : '';
-  res.set('Cache-Control', 'no-store').type('html')
-    .send(LOGIN_HTML.replace('<div class="err" id="err">Nieprawidłowe hasło.</div>', msg ? `<div class="err" id="err" style="display:block">${msg}</div>` : ''));
+  const step = req.query.step === 'code' && validToken(getCookie(req, 'sk_pre'), PRE) ? 'code' : 'password';
+  const msg = LOGIN_ERRORS[req.query.error] || '';
+  res.set('Cache-Control', 'no-store').type('html').send(LOGIN_HTML
+    .replace('<body data-step="password" data-passkeys="0">', `<body data-step="${step}" data-passkeys="${sec.hasPasskeys() ? 1 : 0}">`)
+    .replace('<div class="err" id="err"></div>', msg ? `<div class="err" id="err" style="display:block">${msg}</div>` : '<div class="err" id="err"></div>'));
 });
 app.post('/login', express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
   const ip = req.ip;
@@ -199,13 +232,50 @@ app.post('/login', express.urlencoded({ extended: false, limit: '2kb' }), async 
     await new Promise((r) => setTimeout(r, 1000));
     return res.redirect(loginBlocked(ip) ? '/login?error=blocked' : '/login?error=1');
   }
-  loginFails.delete(ip);
-  console.log(`[Bezpieczeństwo] zalogowano z ${ip}`);
-  res.setHeader('Set-Cookie', `sk_session=${makeToken()}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 3600}${IS_PROD ? '; Secure' : ''}`);
+  if (sec.totpEnabled()) {
+    res.append('Set-Cookie', `sk_pre=${makeToken(PRE, 5 * 60_000)}${cookieFlags}; Max-Age=300`);
+    return res.redirect('/login?step=code');
+  }
+  if (sec.secondFactorRequired()) {
+    console.warn(`[Bezpieczeństwo] poprawne hasło z ${ip}, ale panel wymaga passkeya`);
+    return res.redirect('/login?error=passkey_only');
+  }
+  loggedIn(req, res, 'hasło');
   res.redirect('/');
 });
+app.post('/login/code', express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
+  const ip = req.ip;
+  if (loginBlocked(ip)) return res.redirect('/login?error=blocked');
+  if (!validToken(getCookie(req, 'sk_pre'), PRE)) return res.redirect('/login?error=expired');
+  const how = sec.verifySecondStep(req.body.code);
+  if (!how) {
+    noteLoginFail(ip, 'błędny kod');
+    await new Promise((r) => setTimeout(r, 1000));
+    return res.redirect(loginBlocked(ip) ? '/login?error=blocked' : '/login?step=code&error=code');
+  }
+  if (how === 'recovery') console.warn(`[Bezpieczeństwo] użyto kodu awaryjnego (z ${ip}), zostało ${sec.summary().recoveryLeft}`);
+  loggedIn(req, res, how === 'recovery' ? 'hasło + kod awaryjny' : 'hasło + kod');
+  res.redirect('/');
+});
+app.post('/login/passkey/options', async (req, res) => {
+  if (loginBlocked(req.ip)) return res.status(429).json({ error: LOGIN_ERRORS.blocked });
+  if (!sec.hasPasskeys()) return res.status(400).json({ error: 'Nie dodano jeszcze żadnego passkeya. Zaloguj się hasłem i dodaj go w Ustawieniach.' });
+  res.set('Cache-Control', 'no-store').json(await sec.passkeyLoginOptions(rp(req).rpID));
+});
+app.post('/login/passkey', express.json({ limit: '20kb' }), async (req, res) => {
+  const ip = req.ip;
+  if (loginBlocked(ip)) return res.status(429).json({ error: LOGIN_ERRORS.blocked });
+  try {
+    const name = await sec.passkeyLoginVerify({ response: req.body?.response, challengeId: req.body?.challengeId, ...rp(req) });
+    loggedIn(req, res, `passkey „${name}”`);
+    res.json({ ok: true });
+  } catch (e) {
+    noteLoginFail(ip, `nieudany passkey (${e.message})`);
+    res.status(400).json({ error: e.message || 'Nie udało się zalogować passkeyem.' });
+  }
+});
 app.post('/logout', (_req, res) => {
-  res.setHeader('Set-Cookie', 'sk_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0');
+  res.setHeader('Set-Cookie', `sk_session=${cookieFlags}; Max-Age=0`);
   res.redirect('/login');
 });
 
@@ -215,10 +285,66 @@ app.use(requireAuth);
 app.post('/logout-all', (req, res) => {
   rotateSessions();
   console.warn(`[Bezpieczeństwo] wylogowano wszystkie urządzenia (z ${req.ip})`);
-  res.setHeader('Set-Cookie', 'sk_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0');
+  res.setHeader('Set-Cookie', `sk_session=${cookieFlags}; Max-Age=0`);
   res.redirect('/login');
 });
 app.use(express.json({ limit: '40mb' }));
+
+// ---------- Ustawienia bezpieczeństwa: passkey i kody ----------
+// Ważne zmiany wymagają kodu z aplikacji (gdy kody są włączone) – sama skradziona sesja nie wystarczy.
+const needCode = (req, res) => {
+  if (sec.verifyTotpOnly(req.body?.code)) return false;
+  res.status(403).json({ error: 'Podaj aktualny kod z aplikacji „Hasła” (albo kod awaryjny).', needCode: true });
+  return true;
+};
+// Po włączeniu nowego zabezpieczenia wylogowujemy wszystkie inne urządzenia, to zostaje zalogowane.
+function kickOthers(req, res) {
+  rotateSessions();
+  res.append('Set-Cookie', sessionCookie());
+  console.warn(`[Bezpieczeństwo] zmiana zabezpieczeń z ${req.ip} – inne urządzenia wylogowane`);
+}
+app.get('/api/security', (_req, res) => res.json(sec.summary()));
+app.post('/api/security/totp/setup', async (_req, res) => {
+  if (sec.totpEnabled()) return res.status(400).json({ error: 'Kody są już włączone.' });
+  res.json(await sec.startTotpSetup());
+});
+app.post('/api/security/totp/enable', (req, res) => {
+  try {
+    const codes = sec.confirmTotpSetup(req.body?.code);
+    kickOthers(req, res);
+    console.warn(`[Bezpieczeństwo] włączono kody z aplikacji (z ${req.ip})`);
+    res.json({ ok: true, recoveryCodes: codes });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.post('/api/security/totp/disable', (req, res) => {
+  if (needCode(req, res)) return;
+  sec.disableTotp();
+  console.warn(`[Bezpieczeństwo] wyłączono kody z aplikacji (z ${req.ip})`);
+  res.json({ ok: true });
+});
+app.post('/api/security/recovery', (req, res) => {
+  if (!sec.totpEnabled()) return res.status(400).json({ error: 'Najpierw włącz kody z aplikacji.' });
+  if (needCode(req, res)) return;
+  res.json({ recoveryCodes: sec.regenerateRecoveryCodes() });
+});
+app.post('/api/security/passkey/options', async (req, res) => {
+  if (needCode(req, res)) return;
+  res.json(await sec.passkeyRegisterOptions(rp(req).rpID));
+});
+app.post('/api/security/passkey', async (req, res) => {
+  try {
+    await sec.passkeyRegisterVerify({ response: req.body?.response, challengeId: req.body?.challengeId, name: req.body?.name, ...rp(req) });
+    kickOthers(req, res);
+    console.warn(`[Bezpieczeństwo] dodano passkey (z ${req.ip})`);
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e.message || 'Nie udało się dodać passkeya.' }); }
+});
+app.post('/api/security/passkey/:id/delete', (req, res) => {
+  if (needCode(req, res)) return;
+  try { sec.removePasskey(req.params.id); } catch (e) { return res.status(404).json({ error: e.message }); }
+  console.warn(`[Bezpieczeństwo] usunięto passkey (z ${req.ip})`);
+  res.json({ ok: true });
+});
 // Listy i dane z /api zawsze świeże – przeglądarka nie może podsuwać starej wersji (np. bez imion).
 app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use('/media', express.static(MEDIA_DIR, { maxAge: '7d' }));
