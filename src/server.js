@@ -152,6 +152,9 @@ app.get('/logo.jpg', publicPage('logo.jpg'));
 app.get('/logo-white.svg', publicPage('logo-white.svg'));
 app.get('/favicon.png', publicPage('favicon.png'));
 app.get(['/apple-touch-icon.png', '/apple-touch-icon-precomposed.png'], publicPage('apple-touch-icon.png'));
+// Aplikacja na telefon (PWA): manifest i ikony muszą być dostępne przed zalogowaniem.
+app.get('/manifest.webmanifest', (_req, res) => res.type('application/manifest+json').set('Cache-Control', 'no-cache').sendFile(path.join(PAGES_DIR, 'manifest.webmanifest')));
+app.get(['/icon-192.png', '/icon-512.png'], (req, res) => res.sendFile(path.join(PAGES_DIR, req.path.slice(1))));
 
 // ---------- Logowanie ----------
 // Limit prób: 3 błędne próby (hasło, kod albo passkey) z jednego adresu IP = blokada na 15 minut.
