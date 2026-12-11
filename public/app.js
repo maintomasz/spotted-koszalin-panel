@@ -151,7 +151,8 @@ function renderInbox(items) {
         c.el.prepend(n);
       }
     }
-    if (prev) prev.after(c.el); else main.prepend(c.el);
+    // Przenosimy kartę tylko, gdy stoi w złym miejscu – przeniesienie zabiera kursor z pola tekstowego.
+    if (prev ? prev.nextElementSibling !== c.el : main.firstElementChild !== c.el) { if (prev) prev.after(c.el); else main.prepend(c.el); }
     prev = c.el;
   }
 }
@@ -607,7 +608,7 @@ function renderThreads(items) {
   $('.empty', main)?.remove();
   const ids = new Set(items.map((t) => t.sender_id));
   for (const [id, c] of threadCards) if (!ids.has(id)) { c.el.remove(); threadCards.delete(id); }
-  let prev = null;
+  let prev = $('#threadsHead', main);
   for (const t of items) {
     const sig = `${t.updated_at}|${t.history.length}`;
     let c = threadCards.get(t.sender_id);
@@ -616,9 +617,10 @@ function renderThreads(items) {
       c.el.className = 'card thread';
       threadCards.set(t.sender_id, c);
     }
-    const typing = $('.reply', c.el)?.value.trim() || $('.sub-slot', c.el)?.innerHTML;
+    const typing = $('.reply', c.el)?.value.trim() || $('.sub-slot', c.el)?.innerHTML || c.el.contains(document.activeElement);
     if (c.sig !== sig && !typing) { fillThread(c, t); c.sig = sig; }
-    if (prev) prev.after(c.el); else main.prepend(c.el);
+    // Przenosimy kartę tylko, gdy stoi w złym miejscu – przeniesienie zabiera kursor z pola tekstowego.
+    if (prev ? prev.nextElementSibling !== c.el : main.firstElementChild !== c.el) { if (prev) prev.after(c.el); else main.prepend(c.el); }
     prev = c.el;
   }
   // Pasek na górze: zamknięcie wszystkich rozmów jednym kliknięciem.
@@ -639,7 +641,7 @@ function renderThreads(items) {
     };
   }
   $('.stat', head).innerHTML = `Otwarte rozmowy: <b>${items.length}</b>`;
-  main.prepend(head);
+  if (main.firstElementChild !== head) main.prepend(head);
 }
 
 function bubble(m) {
