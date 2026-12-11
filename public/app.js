@@ -617,7 +617,7 @@ function renderThreads(items) {
       c.el.className = 'card thread';
       threadCards.set(t.sender_id, c);
     }
-    const typing = $('.reply', c.el)?.value.trim() || $('.sub-slot', c.el)?.innerHTML || c.el.contains(document.activeElement);
+    const typing = $('.reply', c.el)?.value.trim() || $('.sub-slot', c.el)?.innerHTML || c.el.contains(document.activeElement) || c.files?.length;
     if (c.sig !== sig && !typing) { fillThread(c, t); c.sig = sig; }
     // Przenosimy kartę tylko, gdy stoi w złym miejscu – przeniesienie zabiera kursor z pola tekstowego.
     if (prev ? prev.nextElementSibling !== c.el : main.firstElementChild !== c.el) { if (prev) prev.after(c.el); else main.prepend(c.el); }
@@ -675,9 +675,9 @@ function fillThread(c, t) {
     ${sub && sub.status !== 'conversation' ? `<div class="ctx">Dotyczy zgłoszenia: <b>${STATUS_LABEL[sub.status] || esc(sub.status)}</b> ${postLink(sub)}
       <div class="ctx-text">${esc((sub.final_text || sub.original_text || '').slice(0, 160))}${(sub.final_text || sub.original_text || '').length > 160 ? '…' : ''}</div></div>` : ''}
     <div class="chat">${t.history.map(bubble).join('')}</div>
-    ${canReply ? `${quickReplies(t.preset, 'tpl')}<textarea class="reply" rows="2" placeholder="Napisz odpowiedź albo wybierz szybką odpowiedź…"></textarea>` : '<div class="notice info">Minęło 24 h od ostatniej wiadomości – Facebook pozwala odpisać już tylko ze skrzynki strony.</div>'}
+    ${canReply ? `${quickReplies(t.preset, 'tpl')}<textarea class="reply" rows="2" placeholder="Napisz odpowiedź albo wybierz szybką odpowiedź… (zdjęcie możesz przeciągnąć tutaj)"></textarea><div class="att"></div><input type="file" class="att-input" accept="image/*" multiple hidden>` : '<div class="notice info">Minęło 24 h od ostatniej wiadomości – Facebook pozwala odpisać już tylko ze skrzynki strony.</div>'}
     <div class="decide">
-      ${canReply ? '<button class="btn primary grow" data-act="send">📤 Wyślij</button>' : `<a class="btn primary grow" href="${inboxUrl()}" target="_blank" rel="noopener">💬 Odpowiedz w skrzynce</a>`}
+      ${canReply ? '<button class="btn primary grow" data-act="send">📤 Wyślij</button><button class="btn icon" data-act="attach" title="Dodaj zdjęcie">📎</button>' : `<a class="btn primary grow" href="${inboxUrl()}" target="_blank" rel="noopener">💬 Odpowiedz w skrzynce</a>`}
       <button class="btn" data-act="close" title="Sprawa załatwiona">✅ Zamknij</button>
       <button class="btn icon" data-act="more" title="Więcej opcji">⋯</button>
     </div>
@@ -689,6 +689,29 @@ function fillThread(c, t) {
   const slot = $('.sub-slot', el);
   const psid = encodeURIComponent(t.sender_id);
 
+  // Zdjęcia do wysłania: przycisk 📎, przeciągnięcie na kartę albo wklejenie (Cmd+V) w pole odpowiedzi.
+  c.files = c.files || [];
+  const att = $('.att', el);
+  const drawAtt = () => {
+    if (!att) return;
+    att.innerHTML = c.files.map((f, i) => `<div class="att-item"><img src="${f.url}" alt=""><button class="att-x" data-act="att-rm" data-i="${i}" title="Usuń zdjęcie">✕</button></div>`).join('');
+  };
+  const addFiles = (list) => {
+    if (!canReply) return toast('Minęło 24 h – zdjęcie wyślesz już tylko ze skrzynki strony');
+    const imgs = [...list].filter((f) => f.type.startsWith('image/'));
+    if (!imgs.length) return toast('To nie jest zdjęcie');
+    for (const f of imgs) if (c.files.length < 5) c.files.push({ file: f, url: URL.createObjectURL(f) });
+    if (c.files.length >= 5 && imgs.length > 1) toast('Naraz najwyżej 5 zdjęć');
+    drawAtt();
+  };
+  drawAtt();
+  const inp = $('.att-input', el);
+  if (inp) inp.onchange = () => { addFiles(inp.files); inp.value = ''; };
+  if (ta) ta.addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f); } });
+  el.ondragover = (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); el.classList.add('drop'); } };
+  el.ondragleave = (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop'); };
+  el.ondrop = (e) => { e.preventDefault(); el.classList.remove('drop'); if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files); };
+
   el.onclick = async (e) => {
     const a = e.target.closest('[data-act]');
     if (!a) return;
@@ -699,10 +722,21 @@ function fillThread(c, t) {
       if (p && ta) { ta.value = p.text; ta.dispatchEvent(new Event('input')); ta.focus(); }
       return;
     }
+    if (act === 'attach') return inp?.click();
+    if (act === 'att-rm') { const [f] = c.files.splice(Number(a.dataset.i), 1); if (f) URL.revokeObjectURL(f.url); return drawAtt(); }
     if (act === 'send') {
       return act1(a, async () => {
-        await api(`/api/threads/${psid}/reply`, { body: { text: ta.value } });
+        if (!ta.value.trim() && !c.files.length) throw new Error('Wpisz treść albo dodaj zdjęcie.');
+        const images = await Promise.all(c.files.map(({ file }) => new Promise((ok, bad) => {
+          const r = new FileReader();
+          r.onload = () => ok({ mime: file.type, data: String(r.result).split(',')[1] });
+          r.onerror = bad;
+          r.readAsDataURL(file);
+        })));
+        await api(`/api/threads/${psid}/reply`, { body: { text: ta.value, images } });
         ta.value = '';
+        for (const f of c.files) URL.revokeObjectURL(f.url);
+        c.files = [];
         toast('📤 Wysłano');
         c.sig = null;
         tick();
@@ -1211,6 +1245,10 @@ async function renderSettings() {
     refreshStatus();
   });
 }
+
+// Upuszczony obok karty plik nie może otworzyć się w miejscu panelu.
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
 
 // ---------- Automatyczne odświeżanie ----------
 async function tick() {

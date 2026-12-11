@@ -1,5 +1,6 @@
 // Spotted Koszalin – panel moderacji. Start: npm start
 import express from 'express';
+import sharp from 'sharp';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -641,16 +642,32 @@ function loadThread(req, res) {
   return t;
 }
 
+// Zdjęcie dołączone do odpowiedzi: zamieniamy na JPG (obrót z telefonu, max 2048 px), GIF zostaje jak jest.
+async function replyImage(im) {
+  const mime = String(im?.mime || '');
+  const buf = Buffer.from(String(im?.data || ''), 'base64');
+  if (!/^image\//.test(mime) || !buf.length) throw new Error('To nie jest zdjęcie.');
+  if (buf.length > 15 * 1024 * 1024) throw new Error('Zdjęcie jest za duże (max 15 MB).');
+  if (mime === 'image/gif') return saveMedia(buf, mime);
+  const out = await sharp(buf).rotate().resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer()
+    .catch(() => { throw new Error('Nie umiem odczytać tego zdjęcia – zapisz je jako JPG lub PNG.'); });
+  return saveMedia(out, 'image/jpeg');
+}
+
 app.post('/api/threads/:psid/reply', async (req, res) => {
   const t = loadThread(req, res);
   if (!t) return;
   const text = String(req.body.text || '').trim();
-  if (!text) return res.status(400).json({ error: 'Wpisz treść odpowiedzi.' });
+  const raw = Array.isArray(req.body.images) ? req.body.images : [];
+  if (!text && !raw.length) return res.status(400).json({ error: 'Wpisz treść odpowiedzi albo dodaj zdjęcie.' });
+  if (raw.length > 5) return res.status(400).json({ error: 'Naraz można wysłać najwyżej 5 zdjęć.' });
   if (!t.last_in_at || Date.now() - t.last_in_at > 24 * 3600 * 1000) {
     return res.status(409).json({ error: 'Minęło 24 h od ostatniej wiadomości tej osoby – Facebook nie pozwala już odpisać z panelu. Odpowiedz ze skrzynki strony.' });
   }
   try {
-    const st = await sendAndLog(t.sender_id, text, { kind: 'reply', submissionId: t.submission_id });
+    const images = [];
+    for (const im of raw) images.push(await replyImage(im));
+    const st = await sendAndLog(t.sender_id, text, { kind: 'reply', submissionId: t.submission_id, images });
     upsertThread(t.sender_id, { last_out_at: Date.now() });
     res.json({ ok: true, status: st });
   } catch (err) {

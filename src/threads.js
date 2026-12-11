@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, MEDIA_DIR, getSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
-import { sendMessage, fbEnabled } from './facebook.js';
+import { sendMessage, sendImage, fbEnabled } from './facebook.js';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -38,14 +38,16 @@ export function recentDecision(senderId) {
 }
 
 // Wysyła wiadomość na Messengerze i zapisuje ją w historii. Zwraca status tekstowy.
-export async function sendAndLog(senderId, text, { kind = 'reply', submissionId = null } = {}) {
-  if (!text || !senderId) return null;
+export async function sendAndLog(senderId, text, { kind = 'reply', submissionId = null, images = [] } = {}) {
+  if ((!text && !images.length) || !senderId) return null;
+  const attachments = images.map((i) => ({ type: 'image', file: i.file }));
   if (!fbEnabled()) {
-    logMessage({ senderId, submissionId, direction: 'out', kind, text: `[DEMO – nie wysłano] ${text}` });
+    logMessage({ senderId, submissionId, direction: 'out', kind, text: `[DEMO – nie wysłano] ${text || ''}`.trim(), attachments });
     return 'DEMO – nie wysłano';
   }
-  await sendMessage(senderId, text);
-  logMessage({ senderId, submissionId, direction: 'out', kind, text });
+  for (const i of images) await sendImage(senderId, i.file, i.mime);
+  if (text) await sendMessage(senderId, text);
+  logMessage({ senderId, submissionId, direction: 'out', kind, text: text || '', attachments });
   const t = getThread(senderId);
   if (t) upsertThread(senderId, { last_out_at: Date.now() });
   return 'wysłano';

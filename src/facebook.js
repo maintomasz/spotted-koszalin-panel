@@ -124,6 +124,16 @@ export async function sendMessage(psid, text) {
   });
 }
 
+// Zdjęcie w wiadomości na Messengerze (plik z dysku panelu).
+export async function sendImage(psid, file, mime) {
+  const form = new FormData();
+  form.append('recipient', JSON.stringify({ id: psid }));
+  form.append('messaging_type', 'RESPONSE');
+  form.append('message', JSON.stringify({ attachment: { type: 'image', payload: { is_reusable: false } } }));
+  form.append('filedata', new Blob([fs.readFileSync(path.join(MEDIA_DIR, file))], { type: mime || 'image/jpeg' }), file);
+  return graph('POST', 'me/messages', { body: form });
+}
+
 async function uploadPhoto(file, mime, { published, caption } = {}) {
   const form = new FormData();
   const buf = fs.readFileSync(path.join(MEDIA_DIR, file));

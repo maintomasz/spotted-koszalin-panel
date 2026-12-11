@@ -311,3 +311,11 @@ a.btn { display: inline-block; border: 1px solid var(--border); background: var(
 .sec-recovery { margin: 6px 0 12px; padding: 12px; border: 2px solid #f59e0b; border-radius: 10px; }
 .sec-recovery pre { font-size: 17px; line-height: 1.6; margin: 8px 0; user-select: all; }
 .sec-warn { margin-top: 12px; }
+
+/* Zdjęcia dołączane do odpowiedzi w Rozmowach */
+.card.thread.drop { outline: 2px dashed var(--accent); outline-offset: -4px; }
+.att { display: flex; flex-wrap: wrap; gap: 8px; }
+.att:not(:empty) { margin-top: 8px; }
+.att-item { position: relative; }
+.att-item img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; display: block; border: 1px solid var(--border); }
+.att-x { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: #000c; color: #fff; font-size: 12px; cursor: pointer; line-height: 22px; padding: 0; }
