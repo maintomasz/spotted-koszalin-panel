@@ -6,7 +6,8 @@
 //  5) w pozostałych przypadkach → nowe zgłoszenie do decyzji.
 import { db, insertSubmission, getSubmission, updateSubmission, markMidProcessed } from './db.js';
 import { downloadImage, downloadVideo, getUserName } from './facebook.js';
-import { logMessage, getThread, upsertThread, recentDecision, sendAndLog, deleteEverythingAbout } from './threads.js';
+import { isPlainThanks } from './ai.js';
+import { logMessage, getThread, upsertThread, recentDecision, waitingSubmission, canSkipThanks, sendAndLog, deleteEverythingAbout } from './threads.js';
 import { reflowQueue } from './scheduler.js';
 import { getSettings } from './settings.js';
 import { refreshPersonFromFacebook } from './mailbox.js';
@@ -87,6 +88,14 @@ export function routeIncoming({ psid, text, attachments, hasVideo, ts }) {
   const realAtts = attachments.filter((a) => a.type !== 'sticker');
   const onlySticker = !text && realAtts.length === 0;
 
+  // 0) Samo „dziękuję” / „ok” / 👍 po wcześniejszym zgłoszeniu → tylko historia wiadomości: bez karty, bez AI,
+  // bez doklejania do treści posta i bez wstrzymywania kolejki.
+  if (text && !realAtts.length && isPlainThanks(text) && canSkipThanks(psid)) {
+    logMessage({ senderId: psid, direction: 'in', text, attachments, ts });
+    console.log('[Dopisek] samo podziękowanie – pominięto (bez AI)');
+    return { route: 'thanks' };
+  }
+
   // 1) Dopisanie do czekającego zgłoszenia.
   const open = db.prepare(`SELECT id FROM submissions WHERE sender_id = ? AND status = 'new' AND updated_at > ?
     ORDER BY id DESC LIMIT 1`).get(psid, now - MERGE_WINDOW_MS);
@@ -131,7 +140,15 @@ export function routeIncoming({ psid, text, attachments, hasVideo, ts }) {
     return { route: 'followup' };
   }
 
-  // 5) Nowe zgłoszenie.
+  // 5) Kolejna wiadomość tekstowa, gdy poprzednia jeszcze czeka na decyzję → też najpierw tani model (dzięki / pytanie / nowy post).
+  // Zdjęcia i wideo zostają osobną kartą – AI ich nie ocenia, a moderator ma je widzieć od razu.
+  const waiting = text && !realAtts.length ? waitingSubmission(psid) : null;
+  if (waiting) {
+    logMessage({ senderId: psid, submissionId: waiting.id, direction: 'in', text, attachments, pending: 1, ts });
+    return { route: 'followup' };
+  }
+
+  // 6) Nowe zgłoszenie.
   if (onlySticker) return { route: 'ignored' };
   const id = createSubmission({ psid, text, attachments: realAtts, hasVideo, ts });
   logMessage({ senderId: psid, submissionId: id, direction: 'in', text, attachments, ts });

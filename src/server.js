@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, DATA_DIR, MEDIA_DIR, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
 import { getSettings, saveSettings, getPresets } from './settings.js';
-import { aiEnabled, AI_MODEL, suggestRedactions } from './ai.js';
+import { aiEnabled, AI_MODEL, AI_MODEL_FOLLOWUP, AI_MODEL_IMAGES, suggestRedactions } from './ai.js';
 import { fbEnabled, verifySignature, saveMedia, diagnose, editPost, deletePost } from './facebook.js';
 import { listOpenThreads, getThread, upsertThread, sendAndLog, logMessage, deleteMessagesWhere } from './threads.js';
 import { handleWebhook, addToInbox, createSubmission } from './inbox.js';
@@ -409,7 +409,7 @@ app.get('/api/status', (_req, res) => {
   const cost = db.prepare('SELECT COALESCE(SUM(ai_cost_usd),0) AS c, COUNT(*) AS n, COALESCE(SUM(ai_cost_usd > 0),0) AS ai FROM submissions WHERE created_at >= ?').get(since);
   const costDays = Math.max(1, (Date.now() - since) / (24 * 3600 * 1000)); // poniżej doby nie zawyżamy średniej
   res.json({
-    fb: fbEnabled(), ai: aiEnabled(), model: AI_MODEL, pageId: process.env.FB_PAGE_ID || null,
+    fb: fbEnabled(), ai: aiEnabled(), model: AI_MODEL, modelFollowup: AI_MODEL_FOLLOWUP, modelImages: AI_MODEL_IMAGES, pageId: process.env.FB_PAGE_ID || null,
     cost30d: cost.c, count30d: cost.n, costFrom: since, costAi: cost.ai, costDays, costReset: since === costResetAt(),
     counts: {
       ...Object.fromEntries(Object.keys(LISTS).map((k) => [k,
@@ -706,7 +706,7 @@ app.post('/api/threads/:psid/to-post', (req, res) => {
     const ai = { ...(linked.ai_result || {}), verdict: 'manual_check' };
     updateSubmission(id, { status: 'new', ai_result: ai, decided_at: null });
   } else {
-    const since = linked ? Math.max(linked.decided_at || 0, linked.published_at || 0) : 0;
+    const since = linked ? Math.max(linked.decided_at || 0, linked.published_at || 0, linked.status === 'new' ? linked.last_user_message_at : 0) : 0;
     const msgs = db.prepare("SELECT * FROM messages WHERE sender_id = ? AND direction = 'in' AND created_at > ? ORDER BY created_at")
       .all(t.sender_id, since).map((m) => ({ ...m, attachments: JSON.parse(m.attachments || '[]') }));
     if (!msgs.length) return res.status(400).json({ error: 'Brak nowych wiadomości od tej osoby.' });

@@ -1,9 +1,9 @@
 // Kolejka: ocena AI w tle + publikowanie zatwierdzonych postów w odstępach czasu.
 import { db, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
 import { getSettings, fillPublishedTemplate, migrateSettings, getPresets } from './settings.js';
-import { analyzeSubmission, classifyFollowup, autoPublishCheck } from './ai.js';
+import { analyzeSubmission, classifyFollowup, isPlainThanks, autoPublishCheck } from './ai.js';
 import { fbEnabled, publishPost, getPermalink, getUserName } from './facebook.js';
-import { sendAndLog, upsertThread, getThread, recentDecision, deleteMessagesWhere } from './threads.js';
+import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, deleteMessagesWhere } from './threads.js';
 import { createSubmission } from './inbox.js';
 
 const MIN = 60 * 1000;
@@ -159,7 +159,29 @@ async function runAi() {
           ? db.prepare(`SELECT * FROM submissions WHERE sender_id = ? AND id != ? AND created_at > ? ORDER BY created_at DESC LIMIT 5`)
             .all(sub.sender_id, sub.id, Date.now() - 24 * 3600 * 1000).map(parseRow).reverse()
           : [];
-        const { result, cost } = await analyzeSubmission(sub, getSettings(), history);
+        // Kolejna wiadomość tej samej osoby: najpierw tani model. Rozmowa → karta zostaje w „Do decyzji” z jego oceną,
+        // nowy post (albo błąd taniego modelu) → pełna ocena. Karta już raz oceniona (dopisana treść, „Oceń ponownie”) → od razu pełna ocena.
+        // Przy włączonych „Inteligentnych rozmowach” to samo robi wcześniej runFollowups.
+        let followupCost = 0;
+        if (history.length && !sub.ai_result && getSettings().smart_routing !== '1') {
+          const f = await classifyFollowup({ newText: sub.original_text, hasImages: false, decision: history.at(-1), settings: getSettings() })
+            .catch((err) => { console.error(`[Dopisek] #${id}: ${err.message} – pełna ocena`); return null; });
+          followupCost = f?.cost || 0;
+          if (f && f.result.kind !== 'new_submission') {
+            const cur = getSubmission(id);
+            updateSubmission(id, {
+              ai_status: cur.updated_at !== startedVersion ? 'pending' : 'done', ai_error: null,
+              ai_cost_usd: (cur.ai_cost_usd || 0) + followupCost,
+              ai_result: {
+                verdict: 'conversation', category: 'inne', summary: f.result.summary, issues: [], suggested_text: '', image_notes: [],
+                commercial_reason: '', suggested_preset: f.result.suggested_preset || '', followup: true,
+              },
+            });
+            return;
+          }
+        }
+        const { result, cost: fullCost } = await analyzeSubmission(sub, getSettings(), history);
+        const cost = fullCost + followupCost;
         const fresh = getSubmission(id);
         // Jeśli w trakcie oceny doszła nowa wiadomość od tej osoby – oceniamy jeszcze raz.
         const changed = fresh.updated_at !== startedVersion;
@@ -239,7 +261,7 @@ function openThread(senderId, fields) {
   if (!name) getUserName(senderId).then((n) => n && upsertThread(senderId, { sender_name: n }));
 }
 
-// Wiadomości, które przyszły ≤24 h po decyzji: po minucie ciszy AI decyduje – dzięki / pytanie / nowe zgłoszenie.
+// Kolejne wiadomości tej samej osoby z 24 h (po decyzji albo gdy poprzednia czeka): po minucie ciszy AI decyduje – dzięki / pytanie / nowe zgłoszenie.
 let followupBusy = false;
 async function runFollowups() {
   if (followupBusy) return;
@@ -253,12 +275,18 @@ async function runFollowups() {
       if (!msgs.length) continue;
       const text = msgs.map((m) => m.text).filter(Boolean).join('\n\n');
       const atts = msgs.flatMap((m) => m.attachments).filter((a) => a.type !== 'sticker');
-      const decision = recentDecision(senderId) || (getThread(senderId)?.submission_id ? getSubmission(getThread(senderId).submission_id) : null);
+      const waiting = waitingSubmission(senderId);
+      const decided = recentDecision(senderId);
+      const decision = (waiting && (!decided || waiting.id > decided.id) ? waiting : decided) || (getThread(senderId)?.submission_id ? getSubmission(getThread(senderId).submission_id) : null);
       let kind = 'question';
       let summary = '';
       let preset = null;
-      try {
-        const { result } = await classifyFollowup({ newText: text, hasImages: atts.some((a) => a.type === 'image'), decision, settings: getSettings() });
+      // „ok” po ofercie reklamy albo w rozmowie z adminem może znaczyć „tak, chcę” – wtedy zawsze pytamy AI.
+      const plain = !atts.length && ['published', 'rejected', 'new'].includes(decision?.status) && isPlainThanks(text);
+      if (plain) kind = 'thanks';
+      else try {
+        const { result, cost } = await classifyFollowup({ newText: text, hasImages: atts.some((a) => a.type === 'image'), decision, settings: getSettings() });
+        if (decision) db.prepare('UPDATE submissions SET ai_cost_usd = ai_cost_usd + ? WHERE id = ?').run(cost, decision.id);
         kind = result.kind;
         summary = result.summary;
         preset = result.suggested_preset || null;

@@ -37,6 +37,22 @@ export function recentDecision(senderId) {
     .get(senderId, Date.now() - DAY)) || null;
 }
 
+// Czy samo „dziękuję” / „ok” można pominąć: poprzednia sprawa z 24 h to zwykły post (nie oferta reklamy ani rozmowa),
+// a moderator nie pisał ostatnio z tą osobą ręcznie – wtedy „ok” mogłoby być odpowiedzią na jego pytanie.
+export function canSkipThanks(senderId) {
+  const since = Date.now() - DAY;
+  if (getThread(senderId)?.state === 'open') return false;
+  const last = db.prepare('SELECT status FROM submissions WHERE sender_id = ? AND MAX(created_at, COALESCE(published_at, 0), COALESCE(decided_at, 0)) > ? ORDER BY id DESC LIMIT 1').get(senderId, since);
+  if (!['new', 'queued', 'publishing', 'published', 'rejected'].includes(last?.status)) return false;
+  return !db.prepare("SELECT 1 FROM messages WHERE sender_id = ? AND direction = 'out' AND kind = 'reply' AND created_at > ? LIMIT 1").get(senderId, since);
+}
+
+// Zgłoszenie tej osoby, które jeszcze czeka na decyzję (ostatnie 24 h).
+export function waitingSubmission(senderId) {
+  return parseRow(db.prepare(`SELECT * FROM submissions WHERE sender_id = ? AND status = 'new' AND last_user_message_at > ?
+    ORDER BY id DESC LIMIT 1`).get(senderId, Date.now() - DAY)) || null;
+}
+
 // Wysyła wiadomość na Messengerze i zapisuje ją w historii. Zwraca status tekstowy.
 export async function sendAndLog(senderId, text, { kind = 'reply', submissionId = null, images = [] } = {}) {
   if ((!text && !images.length) || !senderId) return null;

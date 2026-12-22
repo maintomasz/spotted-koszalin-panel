@@ -1065,7 +1065,7 @@ async function renderSettings() {
     <div class="card">
       <h2>Stan systemu</h2>
       <div class="stat">Facebook: <b>${status.fb ? 'połączony ✅' : 'niepodłączony (tryb demo – posty nie trafiają na FB)'}</b></div>
-      <div class="stat">AI: <b>${status.ai ? esc(status.model) + ' ✅' : 'brak klucza Anthropic (tryb demo – prosta ocena słownikowa)'}</b></div>
+      <div class="stat">AI: <b>${status.ai ? `posty ${esc(status.model)} · dopiski ${esc(status.modelFollowup)} · zdjęcia ${esc(status.modelImages)} ✅` : 'brak klucza Anthropic (tryb demo – prosta ocena słownikowa)'}</b></div>
       <div class="stat">Koszt AI ${status.costReset ? `od wyzerowania (${fmt(status.costFrom)})` : 'w ostatnich 30 dniach'}: <b>${(status.cost30d || 0).toFixed(2)} $</b> · AI oceniło <b>${status.costAi}</b> z ${status.count30d} wiadomości
         ${status.costAi ? `(średnio ${(status.cost30d / status.costAi * 100).toFixed(1)} centa za ocenioną)` : ''}
         <br>📅 Średnio dziennie: <b>${(status.cost30d / status.costDays).toFixed(2)} $</b> · <b>${Math.round(status.costAi / status.costDays)}</b> wiadomości ocenionych przez AI (wszystkich przychodzi ${Math.round(status.count30d / status.costDays)})
@@ -1100,7 +1100,7 @@ async function renderSettings() {
       <h2>Rozmowy</h2>
       <label class="row" style="display:flex;gap:10px;align-items:flex-start;cursor:pointer">
         <input type="checkbox" id="smart" ${s.smart_routing === '1' ? 'checked' : ''} style="margin-top:4px">
-        <span><b>Inteligentne rozmowy</b><br><span class="stat">Włączone: wiadomości w ciągu 24 h po decyzji AI rozdziela samo – „dzięki” nigdzie nie trafia, pytania idą do „Rozmów”, a otwarta rozmowa zbiera kolejne wiadomości. Wyłączone: <b>każda wiadomość od razu trafia do „Do decyzji”</b>.</span></span>
+        <span><b>Inteligentne rozmowy</b><br><span class="stat">Włączone: wiadomości w ciągu 24 h po decyzji AI rozdziela samo – „dzięki” nigdzie nie trafia, pytania idą do „Rozmów”, a otwarta rozmowa zbiera kolejne wiadomości. Wyłączone: <b>każda wiadomość od razu trafia do „Do decyzji”</b> (oprócz samego „dziękuję” / „ok” po wcześniejszym poście).</span></span>
       </label>
     </div>
     <div class="card">
