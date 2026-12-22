@@ -45,7 +45,7 @@ const SCHEMA = {
     verdict: { type: 'string', enum: VERDICTS },
     category: {
       type: 'string',
-      enum: ['pytanie_polecenie', 'pomoc_dorazna', 'szukanie_towarzystwa', 'szukam_pracy', 'ogloszenie_drobne', 'zgubione_znalezione', 'zwierzeta', 'ostrzezenie', 'spotted', 'podziekowanie',
+      enum: ['pytanie_polecenie', 'pomoc_dorazna', 'szukanie_towarzystwa', 'szukam_pracy', 'ogloszenie_drobne', 'zgubione_znalezione', 'zwierzeta', 'leki', 'ostrzezenie', 'spotted', 'podziekowanie',
         'skarga_problem', 'wydarzenie', 'komercyjne', 'inne'],
     },
     summary: { type: 'string', description: 'Jedno krótkie zdanie po polsku: o co chodzi i dlaczego taki werdykt.' },
@@ -103,6 +103,7 @@ Werdykty:
 Kategoria "pomoc_dorazna": ktoś szuka ludzi do jednorazowej, krótkiej pomocy fizycznej (przeprowadzka, przeniesienie/wniesienie czegoś) – to NIE jest ogłoszenie na grupę ani oferta pracy firmy; zwykle verdict "publish". Ta sama kategoria: pilne pytania o weterynarza (kto jest otwarty dziś/w nocy, godziny przyjęć, polecenie weterynarza) – bez negatywnych opinii o weterynarzu verdict "publish".
 Kategoria "szukam_pracy": osoba prywatna oferuje SIEBIE do pracy lub szuka (dodatkowej) pracy – sprzątanie, opieka, zakupy, drobne prace, praca jako kierowca itp. Zawsze verdict "reject" i suggested_preset "grupa" (to ogłoszenie na grupę). NIE dotyczy firm/pracodawców szukających pracowników (to "commercial"), szukania ludzi do jednorazowej pomocy ("pomoc_dorazna") ani korepetycji.
 Kategoria "ogloszenie_drobne": osoba prywatna chce kupić, sprzedać, oddać, przyjąć lub zamienić rzecz (także link do OLX/Vinted). Zawsze verdict "reject" i suggested_preset "grupa". NIE dotyczy zwierząt (szablon "zwierzeta"), regularnej sprzedaży własnych wyrobów lub usług (to "commercial"), szukania mieszkania/lokalu do wynajęcia ani zgubionych/znalezionych rzeczy.
+Kategoria "leki": wiadomość jest PROŚBĄ O LEK albo ogłoszeniem o leku, dla ludzi lub zwierząt: gdzie kupić lub dostać lek, kto ma, odda, odsprzeda lub zamieni lek, czym go zastąpić, jak dawkować, kto załatwi receptę, suplement na chorobę. Zawsze verdict "reject" i suggested_preset "leki" (jeśli jest na liście szablonów); nigdy "grupa" – takich treści nie wolno wrzucać nigdzie, także na grupę. NIE używaj tej kategorii, gdy: ktoś szuka lekarza, weterynarza, przychodni lub opieki, a lek tylko wspomina; pyta, która apteka jest otwarta lub ma dyżur; zgubił albo znalazł leki lub receptę; pisze opinię lub skargę na aptekę czy lekarza; ktoś przedawkował, zatruł się, źle się czuje po leku albo jego życie lub zdrowie może być zagrożone (wtedy zawsze "manual_check").
 Kategoria "szukanie_towarzystwa": ktoś szuka ekipy do wspólnego wyjścia lub zajęcia (impreza, tańce, spacer, sport) – bez podtekstu randkowego czy seksualnego.
 Uwaga: zapytanie o CENĘ reklamy to "conversation" (ktoś chce kupić reklamę), a "commercial" to próba darmowego opublikowania treści reklamowej.
 

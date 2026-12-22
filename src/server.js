@@ -355,11 +355,15 @@ app.use('/media', express.static(MEDIA_DIR, { maxAge: '7d' }));
 app.use(express.static(path.join(here, '..', 'public'), { setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 
 const LISTS = {
+  // „Posty”: wszystko, z czym ostatnio coś się stało (zaplanowano, opublikowano, odrzucono…), najnowsze na górze.
+  recent: "status NOT IN ('new') ORDER BY MAX(COALESCE(published_at, 0), COALESCE(decided_at, 0)) DESC LIMIT 100",
   new: "status = 'new' ORDER BY created_at ASC",
   queued: "status IN ('queued','publishing') ORDER BY scheduled_at ASC",
   published: "status = 'published' ORDER BY published_at DESC LIMIT 100",
   failed: "status = 'failed' ORDER BY id DESC",
   rejected: "status IN ('rejected','handled') ORDER BY decided_at DESC LIMIT 100",
+  // Tylko odrzucone samodzielnie przez automat (leki, odesłane na grupę).
+  rejected_auto: "status = 'rejected' AND (',' || flags || ',' LIKE '%,auto_grupa,%' OR ',' || flags || ',' LIKE '%,auto_leki,%') ORDER BY decided_at DESC LIMIT 200",
   commercial: "status = 'commercial' ORDER BY decided_at DESC LIMIT 200",
   // Wszystko, co puścił automat (także wycofane przez moderatora i usunięte z FB).
   auto: "(',' || flags || ',') LIKE '%,auto%' ORDER BY decided_at DESC LIMIT 200",
@@ -392,7 +396,7 @@ app.get('/api/daily', (_req, res) => {
     const done = byDay.get(dayFmt.format(r.decided_at));
     if (!done) continue;
     done.processed++;
-    if (String(r.flags || '').split(',').some((f) => f === 'auto' || f === 'auto_grupa')) done.auto++;
+    if (String(r.flags || '').split(',').some((f) => ['auto', 'auto_grupa', 'auto_leki'].includes(f))) done.auto++;
   }
   res.json(days);
 });
@@ -571,8 +575,10 @@ app.post('/api/submissions/:id/preset', async (req, res) => {
 app.post('/api/submissions/:id/restore', (req, res) => {
   const sub = load(req, res, ['queued', 'rejected', 'handled', 'commercial', 'failed', 'conversation']);
   if (!sub) return;
-  const flags = String(sub.flags || '').split(',').filter(Boolean).map((f) => (f === 'auto' ? 'auto_stopped' : f === 'auto_grupa' ? 'auto_grupa_stopped' : f)).join(',');
-  updateSubmission(sub.id, { status: 'new', scheduled_at: null, flags });
+  const flags = String(sub.flags || '').split(',').filter(Boolean).map((f) => (['auto', 'auto_grupa', 'auto_leki'].includes(f) ? `${f}_stopped` : f)).join(',');
+  // Przywrócenie nigdy nie uruchamia AI: gotowa ocena zostaje, a nieoceniona karta czeka na decyzję bez niej (jest „Oceń ponownie”).
+  const ai = sub.ai_status === 'pending' ? { ai_status: 'skipped' } : {};
+  updateSubmission(sub.id, { status: 'new', scheduled_at: null, flags, ...ai });
   forgetDecision(sub.id);
   if (sub.status === 'queued') reflowQueue();
   if (sub.status === 'conversation' && sub.sender_id) upsertThread(sub.sender_id, { state: 'closed' });

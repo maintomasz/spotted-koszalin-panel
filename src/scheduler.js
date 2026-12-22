@@ -75,25 +75,34 @@ export function autoBlockReason(sub, result) {
   return null;
 }
 
-// Osoby szukające pracy i ogłoszenia drobne (kupię/sprzedam/oddam): automat sam wysyła szablon „Do grupy” i zamyka zgłoszenie (widać je w zakładce 🤖 Auto).
+// Co automat odrzuca sam: kategoria od AI → który szablon wysyła. Oba muszą się zgadzać, inaczej decyduje moderator.
+// Leki: pełne odrzucenie bez odsyłania do grupy (takich treści nie wolno wrzucać nigdzie).
+const AUTO_REJECT = {
+  szukam_pracy: { preset: 'grupa', flag: 'auto_grupa', note: 'Szuka pracy – automatycznie odesłane na grupę' },
+  ogloszenie_drobne: { preset: 'grupa', flag: 'auto_grupa', note: 'Ogłoszenie drobne (kupię/sprzedam/oddam) – automatycznie odesłane na grupę' },
+  leki: { preset: 'leki', flag: 'auto_leki', note: 'Prośba o leki – automatycznie odrzucone' },
+};
+
+// Automat sam wysyła szablon i zamyka zgłoszenie (widać je w Posty → Odrzucone i Posty → 🤖 Automat).
 export async function maybeAutoRedirect(id, result) {
   const settings = getSettings();
   if (settings.auto_publish !== '1') return false;
-  const REDIRECT_NOTES = { szukam_pracy: 'Szuka pracy', ogloszenie_drobne: 'Ogłoszenie drobne (kupię/sprzedam/oddam)' };
-  if (!REDIRECT_NOTES[result.category] || result.suggested_preset !== 'grupa') return false;
+  const rule = AUTO_REJECT[result.category];
+  if (!rule || result.verdict !== 'reject' || result.suggested_preset !== rule.preset) return false;
   const sub = getSubmission(id);
   if (sub.source !== 'facebook' || !sub.sender_id || sub.status !== 'new') return false;
+  if (String(sub.flags || '').includes('_stopped')) return false; // moderator przywrócił – nie odrzucamy drugi raz
   if (sub.has_video || (sub.attachments || []).length) return false;
   if (Date.now() - sub.last_user_message_at > 23 * 3600 * 1000) return false;
-  const preset = getPresets(settings).find((p) => p.id === 'grupa');
+  const preset = getPresets(settings).find((p) => p.id === rule.preset);
   if (!preset?.text?.trim()) return false;
-  const replyStatus = await sendAndLog(sub.sender_id, preset.text.trim(), { kind: 'preset_grupa', submissionId: id });
+  const replyStatus = await sendAndLog(sub.sender_id, preset.text.trim(), { kind: `preset_${rule.preset}`, submissionId: id });
   updateSubmission(id, {
     status: 'rejected', decided_at: Date.now(), reply_sent: replyStatus,
-    flags: [...String(sub.flags || '').split(',').filter(Boolean), 'auto_grupa'].join(','),
-    ai_result: { ...sub.ai_result, auto_note: `🤖 ${REDIRECT_NOTES[result.category]} – automatycznie odesłane na grupę` },
+    flags: [...String(sub.flags || '').split(',').filter(Boolean), rule.flag].join(','),
+    ai_result: { ...sub.ai_result, auto_note: `🤖 ${rule.note}` },
   });
-  console.log(`[Automat] #${id} odesłane na grupę (${result.category})`);
+  console.log(`[Automat] #${id} odrzucone automatycznie (${result.category})`);
   return true;
 }
 
