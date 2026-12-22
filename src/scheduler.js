@@ -284,6 +284,7 @@ async function runFollowups() {
       // „ok” po ofercie reklamy albo w rozmowie z adminem może znaczyć „tak, chcę” – wtedy zawsze pytamy AI.
       const plain = !atts.length && ['published', 'rejected', 'new'].includes(decision?.status) && isPlainThanks(text);
       if (plain) kind = 'thanks';
+      else if (atts.some((a) => ['image', 'video', 'image_error'].includes(a.type))) kind = 'new_submission'; // zdjęcia i wideo bez AI → karta dla moderatora
       else try {
         const { result, cost } = await classifyFollowup({ newText: text, hasImages: atts.some((a) => a.type === 'image'), decision, settings: getSettings() });
         if (decision) db.prepare('UPDATE submissions SET ai_cost_usd = ai_cost_usd + ? WHERE id = ?').run(cost, decision.id);

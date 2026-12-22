@@ -376,11 +376,6 @@ function groupNotes(list) {
 }
 
 // ---------- Edytor zakrywania danych na zdjęciu ----------
-const SCENARIOS = [
-  ['auto', '🤖 Wykryj automatycznie'], ['payment_card', '💳 Karta płatnicza'], ['id_document', '🪪 Dokument (dowód, prawo jazdy)'],
-  ['license_plate', '🚗 Tablice rejestracyjne'], ['faces', '🙂 Twarze'],
-];
-
 function openRedactor(sub, att, note, onSaved) {
   // Zawsze pracujemy na ORYGINALE – zapisane prostokąty da się potem poprawić.
   const baseFile = att.orig || att.file;
@@ -393,10 +388,6 @@ function openRedactor(sub, att, note, onSaved) {
   const ov = document.createElement('div');
   ov.className = 'redactor';
   ov.innerHTML = `
-    <div class="r-head">
-      <select class="r-scen">${SCENARIOS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
-      <button class="btn" data-r="ai">🤖 Zaznacz AI</button>
-    </div>
     <div class="r-status"></div>
     <div class="r-stage"><div class="r-wrap"><img class="r-img" alt=""><div class="r-layer"></div></div></div>
     <div class="r-tools">
@@ -416,7 +407,6 @@ function openRedactor(sub, att, note, onSaved) {
   const wrap = $('.r-wrap', ov);
   const layer = $('.r-layer', ov);
   const status = $('.r-status', ov);
-  const scen = $('.r-scen', ov);
   const styleBtn = $('[data-r="style"]', ov);
   const close = () => { ov.remove(); document.body.style.overflow = ''; };
   const setStatus = (t, cls = '') => { status.className = 'r-status ' + cls; status.innerHTML = t; };
@@ -443,34 +433,7 @@ function openRedactor(sub, att, note, onSaved) {
     $('[data-r="undo"]', ov).disabled = !history.length;
   };
 
-  const applySuggestion = (r) => {
-    pushHistory();
-    boxes = (r.boxes || []).map((b) => ({ x: b.x / 1000, y: b.y / 1000, w: b.w / 1000, h: b.h / 1000, style: b.style, label: b.label }));
-    selected = -1;
-    draw();
-    setStatus(`🤖 ${esc(r.note || 'Gotowe.')}${boxes.length ? ' <b>Sprawdź i popraw palcem, potem zapisz.</b>' : ''}`, boxes.length ? 'ok' : '');
-  };
-
-  const askAi = async () => {
-    const btn = $('[data-r="ai"]', ov);
-    btn.disabled = true;
-    setStatus('<span class="spinner"></span> AI szuka danych do zakrycia… (do kilkudziesięciu sekund)');
-    try {
-      const r = await api(`/api/submissions/${sub.id}/redact-suggest`, { body: { file: att.file, scenario: scen.value } });
-      att.suggest = { scenario: scen.value, ...r };
-      applySuggestion(r);
-    } catch (err) {
-      setStatus('⚠️ ' + esc(err.message), 'bad');
-    } finally {
-      btn.disabled = false;
-    }
-  };
-
-  // Start: zapisane prostokąty → poprzednia propozycja AI → nowa propozycja AI (gdy zdjęcie oznaczone do zakrycia).
-  if (boxes.length) setStatus('Zapisane zakrycie – możesz je poprawić.');
-  else if (att.suggest) { scen.value = att.suggest.scenario || 'auto'; applySuggestion(att.suggest); }
-  else if (note?.needs_anonymization) askAi();
-  else setStatus('Przeciągnij palcem po zdjęciu, żeby zakryć fragment, albo kliknij „🤖 Zaznacz AI”.');
+  setStatus(boxes.length ? 'Zapisane zakrycie – możesz je poprawić.' : 'Przeciągnij palcem po zdjęciu, żeby zakryć fragment.');
 
   // --- Rysowanie / przesuwanie / zmiana rozmiaru palcem ---
   let drag = null;
@@ -530,7 +493,6 @@ function openRedactor(sub, att, note, onSaved) {
     if (!a) return;
     const act = a.dataset.r;
     if (act === 'cancel') return close();
-    if (act === 'ai') return askAi();
     if (act === 'style') {
       if (selected >= 0) { pushHistory(); boxes[selected].style = boxes[selected].style === 'black' ? 'pixelate' : 'black'; }
       else defaultStyle = defaultStyle === 'black' ? 'pixelate' : 'black';
@@ -1065,7 +1027,7 @@ async function renderSettings() {
     <div class="card">
       <h2>Stan systemu</h2>
       <div class="stat">Facebook: <b>${status.fb ? 'połączony ✅' : 'niepodłączony (tryb demo – posty nie trafiają na FB)'}</b></div>
-      <div class="stat">AI: <b>${status.ai ? `posty ${esc(status.model)} · dopiski ${esc(status.modelFollowup)} · zdjęcia ${esc(status.modelImages)} ✅` : 'brak klucza Anthropic (tryb demo – prosta ocena słownikowa)'}</b></div>
+      <div class="stat">AI: <b>${status.ai ? `posty ${esc(status.model)} · dopiski ${esc(status.modelFollowup)} · zdjęcia i wideo bez AI ✅` : 'brak klucza Anthropic (tryb demo – prosta ocena słownikowa)'}</b></div>
       <div class="stat">Koszt AI ${status.costReset ? `od wyzerowania (${fmt(status.costFrom)})` : 'w ostatnich 30 dniach'}: <b>${(status.cost30d || 0).toFixed(2)} $</b> · AI oceniło <b>${status.costAi}</b> z ${status.count30d} wiadomości
         ${status.costAi ? `(średnio ${(status.cost30d / status.costAi * 100).toFixed(1)} centa za ocenioną)` : ''}
         <br>📅 Średnio dziennie: <b>${(status.cost30d / status.costDays).toFixed(2)} $</b> · <b>${Math.round(status.costAi / status.costDays)}</b> wiadomości ocenionych przez AI (wszystkich przychodzi ${Math.round(status.count30d / status.costDays)})

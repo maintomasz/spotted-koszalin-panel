@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, DATA_DIR, MEDIA_DIR, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
 import { getSettings, saveSettings, getPresets } from './settings.js';
-import { aiEnabled, AI_MODEL, AI_MODEL_FOLLOWUP, AI_MODEL_IMAGES, suggestRedactions } from './ai.js';
+import { aiEnabled, AI_MODEL, AI_MODEL_FOLLOWUP } from './ai.js';
 import { fbEnabled, verifySignature, saveMedia, diagnose, editPost, deletePost } from './facebook.js';
 import { listOpenThreads, getThread, upsertThread, sendAndLog, logMessage, deleteMessagesWhere } from './threads.js';
 import { handleWebhook, addToInbox, createSubmission } from './inbox.js';
@@ -409,7 +409,7 @@ app.get('/api/status', (_req, res) => {
   const cost = db.prepare('SELECT COALESCE(SUM(ai_cost_usd),0) AS c, COUNT(*) AS n, COALESCE(SUM(ai_cost_usd > 0),0) AS ai FROM submissions WHERE created_at >= ?').get(since);
   const costDays = Math.max(1, (Date.now() - since) / (24 * 3600 * 1000)); // poniżej doby nie zawyżamy średniej
   res.json({
-    fb: fbEnabled(), ai: aiEnabled(), model: AI_MODEL, modelFollowup: AI_MODEL_FOLLOWUP, modelImages: AI_MODEL_IMAGES, pageId: process.env.FB_PAGE_ID || null,
+    fb: fbEnabled(), ai: aiEnabled(), model: AI_MODEL, modelFollowup: AI_MODEL_FOLLOWUP, pageId: process.env.FB_PAGE_ID || null,
     cost30d: cost.c, count30d: cost.n, costFrom: since, costAi: cost.ai, costDays, costReset: since === costResetAt(),
     counts: {
       ...Object.fromEntries(Object.keys(LISTS).map((k) => [k,
@@ -727,32 +727,6 @@ function findAttachment(sub, file) {
   const i = atts.findIndex((a) => a.type === 'image' && (a.file === file || a.orig === file));
   return i < 0 ? null : { atts, i, att: atts[i] };
 }
-
-// AI proponuje prostokąty do zakrycia (zawsze liczone na ORYGINALE zdjęcia).
-app.post('/api/submissions/:id/redact-suggest', async (req, res) => {
-  const sub = load(req, res, ['new', 'failed']);
-  if (!sub) return;
-  const f = findAttachment(sub, String(req.body.file || ''));
-  if (!f) return res.status(404).json({ error: 'Nie ma takiego zdjęcia.' });
-  const scenario = String(req.body.scenario || 'auto');
-  try {
-    const { result, cost } = await suggestRedactions({
-      file: f.att.orig || f.att.file, mime: f.att.origMime || f.att.mime, scenario, context: sub.original_text,
-    });
-    // AI odpowiada kilkanaście sekund – w tym czasie zdjęcie mogło zostać zakryte i zapisane.
-    // Dlatego czytamy ŚWIEŻY stan i dopisujemy tylko podpowiedź, nie ruszając pliku.
-    const fresh = getSubmission(sub.id);
-    const g = fresh && findAttachment(fresh, f.att.orig || f.att.file);
-    if (g) {
-      g.atts[g.i] = { ...g.att, suggest: { scenario, ...result } };
-      updateSubmission(fresh.id, { attachments: g.atts, ai_cost_usd: (fresh.ai_cost_usd || 0) + cost });
-    }
-    res.json(result);
-  } catch (err) {
-    console.error('[Zakrywanie] AI:', err.message);
-    res.status(502).json({ error: 'AI nie dało rady: ' + err.message });
-  }
-});
 
 // Zapis zakrytej wersji (obraz wyrenderowany w przeglądarce). Oryginał zostaje do cofnięcia.
 app.post('/api/submissions/:id/redact', async (req, res) => {

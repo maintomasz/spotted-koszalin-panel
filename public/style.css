@@ -198,8 +198,6 @@ textarea.reply { margin-top: 10px; min-height: 44px; overflow: hidden; }
 .redactor .btn { background: #1d2027; border-color: #2c3038; color: #e8eaed; min-height: 42px; }
 .redactor .btn.primary { background: #5b8cff; border-color: #5b8cff; color: #0b0d10; }
 .redactor .btn:disabled { opacity: .4; }
-.r-head { display: flex; gap: 8px; }
-.r-scen { flex: 1 1 auto; min-width: 0; background: #1d2027; color: #e8eaed; border: 1px solid #2c3038; border-radius: 10px; padding: 0 10px; font: inherit; font-size: 14px; }
 .r-status { font-size: 13px; color: #aab1bc; min-height: 18px; line-height: 1.35; }
 .r-status.ok { color: #9be3b1; }
 .r-status.bad { color: #f87171; }
