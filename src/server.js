@@ -597,7 +597,8 @@ app.post('/api/submissions/:id/publish-now', (req, res) => {
 app.post('/api/submissions/:id/reanalyze', (req, res) => {
   const sub = load(req, res, ['new']);
   if (!sub) return;
-  updateSubmission(sub.id, { ai_status: 'pending', ai_error: null });
+  const flags = [...new Set([...String(sub.flags || '').split(',').filter(Boolean), 'force_ai'])].join(',');
+  updateSubmission(sub.id, { ai_status: 'pending', ai_error: null, flags });
   res.json({ ok: true });
 });
 

@@ -3,7 +3,7 @@ import { db, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere }
 import { getSettings, fillPublishedTemplate, migrateSettings, getPresets } from './settings.js';
 import { analyzeSubmission, classifyFollowup, isPlainThanks, autoPublishCheck } from './ai.js';
 import { fbEnabled, publishPost, getPermalink, getUserName } from './facebook.js';
-import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, deleteMessagesWhere } from './threads.js';
+import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, sentAdRecently, deleteMessagesWhere } from './threads.js';
 import { createSubmission } from './inbox.js';
 
 const MIN = 60 * 1000;
@@ -162,6 +162,19 @@ async function runAi() {
         aiBusy--;
         return;
       }
+      // Oszczędność: po reklamie AI nie ocenia już dalszych wiadomości tej osoby (48 h) – karta czeka na moderatora.
+      // „Oceń ponownie” (flaga force_ai) zawsze ocenia.
+      const forced = String(sub.flags || '').split(',').includes('force_ai');
+      if (!forced && sub.ai_result?.verdict === 'commercial') { // autor dopisał coś do karty już uznanej za reklamę
+        updateSubmission(id, { ai_status: 'done', ai_error: null });
+        aiBusy--;
+        return;
+      }
+      if (!forced && sentAdRecently(sub.sender_id, sub.id)) {
+        updateSubmission(id, { ai_status: 'skipped', ai_result: null, ai_error: null, flags: [...new Set([...String(sub.flags || '').split(',').filter(Boolean), 'po_reklamie'])].join(',') });
+        aiBusy--;
+        return;
+      }
       try {
         // Kontekst: wcześniejsze zgłoszenia tej osoby z 24 h – żeby AI rozpoznało ciąg dalszy rozmowy.
         const history = sub.sender_id
@@ -172,7 +185,7 @@ async function runAi() {
         // nowy post (albo błąd taniego modelu) → pełna ocena. Karta już raz oceniona (dopisana treść, „Oceń ponownie”) → od razu pełna ocena.
         // Przy włączonych „Inteligentnych rozmowach” to samo robi wcześniej runFollowups.
         let followupCost = 0;
-        if (history.length && !sub.ai_result && getSettings().smart_routing !== '1') {
+        if (history.length && !forced && !sub.ai_result && getSettings().smart_routing !== '1') {
           const f = await classifyFollowup({ newText: sub.original_text, hasImages: false, decision: history.at(-1), settings: getSettings() })
             .catch((err) => { console.error(`[Dopisek] #${id}: ${err.message} – pełna ocena`); return null; });
           followupCost = f?.cost || 0;
@@ -294,6 +307,7 @@ async function runFollowups() {
       const plain = !atts.length && ['published', 'rejected', 'new'].includes(decision?.status) && isPlainThanks(text);
       if (plain) kind = 'thanks';
       else if (atts.some((a) => ['image', 'video', 'image_error'].includes(a.type))) kind = 'new_submission'; // zdjęcia i wideo bez AI → karta dla moderatora
+      else if (sentAdRecently(senderId)) kind = 'new_submission'; // po reklamie bez AI → karta dla moderatora
       else try {
         const { result, cost } = await classifyFollowup({ newText: text, hasImages: atts.some((a) => a.type === 'image'), decision, settings: getSettings() });
         if (decision) db.prepare('UPDATE submissions SET ai_cost_usd = ai_cost_usd + ? WHERE id = ?').run(cost, decision.id);

@@ -47,6 +47,15 @@ export function canSkipThanks(senderId) {
   return !db.prepare("SELECT 1 FROM messages WHERE sender_id = ? AND direction = 'out' AND kind = 'reply' AND created_at > ? LIMIT 1").get(senderId, since);
 }
 
+// Czy ta osoba w ostatnich 48 h wysłała reklamę (tak uznało AI albo moderator)? Wtedy kolejnych wiadomości AI nie ocenia.
+// Jeśli moderator taki post jednak puścił, nie liczymy go jako reklamy.
+export function sentAdRecently(senderId, exceptId = 0) {
+  if (!senderId) return false;
+  return !!db.prepare(`SELECT 1 FROM submissions WHERE sender_id = ? AND id != ? AND created_at > ?
+    AND (status = 'commercial' OR (json_extract(ai_result, '$.verdict') = 'commercial' AND status NOT IN ('queued','publishing','published','failed')))
+    LIMIT 1`).get(senderId, exceptId, Date.now() - 2 * DAY);
+}
+
 // Zgłoszenie tej osoby, które jeszcze czeka na decyzję (ostatnie 24 h).
 export function waitingSubmission(senderId) {
   return parseRow(db.prepare(`SELECT * FROM submissions WHERE sender_id = ? AND status = 'new' AND last_user_message_at > ?

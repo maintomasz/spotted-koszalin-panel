@@ -218,6 +218,7 @@ function fillCard(c, s) {
   const skipped = s.ai_status === 'skipped';
   const verdict = aiPending ? 'pending' : s.ai_status === 'error' ? 'error' : skipped ? 'manual_check' : ai?.verdict || 'manual_check';
   const verdictLabel = aiPending ? '<span class="spinner"></span> AI ocenia…' : s.ai_status === 'error' ? '⚠️ Błąd AI'
+    : skipped && String(s.flags || '').split(',').includes('po_reklamie') && !(s.attachments || []).length ? '💰 Bez oceny AI – wcześniej była reklama'
     : skipped ? `${s.has_video ? '🎬' : (s.attachments || []).length ? '📷' : '📝'} Bez oceny AI – sprawdź sam` : VERDICT[verdict];
   const suggested = ai && ai.suggested_text ? ai.suggested_text : s.original_text;
   const changed = !!(ai?.suggested_text && ai.suggested_text.trim() !== (s.original_text || '').trim());
