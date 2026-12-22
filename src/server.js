@@ -410,13 +410,19 @@ app.post('/api/cost/reset', (_req, res) => {
   res.json({ ok: true });
 });
 
+// Koszty liczone osobno dla dwóch okresów (czas polski): Opus 1–22 grudnia 2026 (zamknięty) i Sonnet od 23 grudnia 2026.
+const OPUS_FROM = Date.parse('2026-12-01T00:00:00+01:00');
+const SONNET_FROM = Date.parse('2026-12-23T00:00:00+01:00');
+function costPeriod(from, to = null) {
+  const end = to ?? Date.now();
+  const r = db.prepare('SELECT COALESCE(SUM(usd),0) AS usd, COALESCE(SUM(submission_id > 0),0) AS n, COALESCE(SUM(usd > 0 AND submission_id > 0),0) AS ai FROM ai_costs WHERE created_at >= ? AND created_at < ?').get(from, end);
+  return { from, to, started: Date.now() >= from, usd: r.usd, count: r.n, ai: r.ai, days: Math.max(1, (end - from) / (24 * 3600 * 1000)) }; // poniżej doby nie zawyżamy średniej
+}
+
 app.get('/api/status', (_req, res) => {
-  const since = Math.max(Date.now() - 30 * 24 * 3600 * 1000, costResetAt());
-  const cost = db.prepare('SELECT COALESCE(SUM(ai_cost_usd),0) AS c, COUNT(*) AS n, COALESCE(SUM(ai_cost_usd > 0),0) AS ai FROM submissions WHERE created_at >= ?').get(since);
-  const costDays = Math.max(1, (Date.now() - since) / (24 * 3600 * 1000)); // poniżej doby nie zawyżamy średniej
   res.json({
     fb: fbEnabled(), ai: aiEnabled(), model: AI_MODEL, modelFollowup: AI_MODEL_FOLLOWUP, pageId: process.env.FB_PAGE_ID || null,
-    cost30d: cost.c, count30d: cost.n, costFrom: since, costAi: cost.ai, costDays, costReset: since === costResetAt(),
+    costs: { sonnet: costPeriod(Math.max(SONNET_FROM, costResetAt())), opus: costPeriod(OPUS_FROM, SONNET_FROM) },
     counts: {
       ...Object.fromEntries(Object.keys(LISTS).map((k) => [k,
         db.prepare(`SELECT COUNT(*) AS n FROM submissions WHERE ${LISTS[k].split(' ORDER BY')[0]}`).get().n])),

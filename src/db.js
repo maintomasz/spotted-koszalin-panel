@@ -72,6 +72,24 @@ db.exec(`
 if (!db.prepare('PRAGMA table_info(submissions)').all().some((c) => c.name === 'flags')) {
   db.exec("ALTER TABLE submissions ADD COLUMN flags TEXT NOT NULL DEFAULT ''");
 }
+// Dziennik kosztów AI (bez treści i osób). Zostaje po usunięciu zgłoszenia, więc „Wyczyść odrzucone” nie zaniża licznika.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS ai_costs (submission_id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, usd REAL NOT NULL DEFAULT 0);
+  CREATE TRIGGER IF NOT EXISTS trg_ai_costs_new AFTER INSERT ON submissions BEGIN
+    INSERT OR REPLACE INTO ai_costs (submission_id, created_at, usd) VALUES (NEW.id, NEW.created_at, NEW.ai_cost_usd);
+  END;
+  -- Okres Opusa zamknięty 23.12.2026 o 00:00 (1797980400000): późniejszy koszt starego zgłoszenia idzie do osobnego wiersza (ujemny numer) z bieżącą datą.
+  CREATE TRIGGER IF NOT EXISTS trg_ai_costs_upd AFTER UPDATE OF ai_cost_usd ON submissions
+  WHEN NEW.created_at >= 1797980400000 OR unixepoch() < 1797980400 BEGIN
+    UPDATE ai_costs SET usd = NEW.ai_cost_usd WHERE submission_id = NEW.id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS trg_ai_costs_late AFTER UPDATE OF ai_cost_usd ON submissions
+  WHEN NEW.created_at < 1797980400000 AND unixepoch() >= 1797980400 AND NEW.ai_cost_usd > OLD.ai_cost_usd BEGIN
+    INSERT INTO ai_costs (submission_id, created_at, usd) VALUES (-NEW.id, unixepoch() * 1000, NEW.ai_cost_usd - OLD.ai_cost_usd)
+      ON CONFLICT(submission_id) DO UPDATE SET usd = usd + excluded.usd;
+  END;
+  INSERT OR IGNORE INTO ai_costs (submission_id, created_at, usd) SELECT id, created_at, ai_cost_usd FROM submissions;
+`);
 // Osoby piszące do strony – imię i link do rozmowy na Facebooku (do zakładki „Skrzynka”).
 db.exec(`CREATE TABLE IF NOT EXISTS people (
   sender_id TEXT PRIMARY KEY,

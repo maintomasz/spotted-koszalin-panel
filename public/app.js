@@ -1050,6 +1050,29 @@ function listCard(s) {
   </div>`;
 }
 
+// ---------- Koszty AI: osobno Sonnet (od 23 grudnia) i Opus (1–22 grudnia, zamknięte) ----------
+let costTab = 'sonnet';
+function costCard() {
+  const c = status.costs[costTab];
+  const chip = (k, l) => `<button class="chip-btn${costTab === k ? ' on' : ''}" data-cost="${k}">${l}</button>`;
+  const body = !c.started ? 'Liczenie zacznie się <b>23 grudnia o północy</b>.'
+    : `${costTab === 'opus' ? 'Od 1 do 22 grudnia (zamknięte, już się nie zmienia)' : `Od ${fmt(c.from)}`}: <b>${c.usd.toFixed(2)} $</b> · AI oceniło <b>${c.ai}</b> z ${c.count} wiadomości
+        ${c.ai ? `<br>💬 Średnio za ocenioną wiadomość: <b>${(c.usd / c.ai * 100).toFixed(1)} centa</b>` : ''}
+        <br>📅 Średnio dziennie: <b>${(c.usd / c.days).toFixed(2)} $</b> · <b>${Math.round(c.ai / c.days)}</b> ocenionych (wszystkich przychodzi ${Math.round(c.count / c.days)})`;
+  return `<h2>💵 Koszty AI</h2>
+      <div class="job-subtabs">${chip('sonnet', 'Sonnet – od 23 grudnia')}${chip('opus', 'Opus – 1–22 grudnia')}</div>
+      <div class="stat">${body}</div>
+      ${costTab === 'sonnet' ? `<div class="stat">Razem z krótkimi dopiskami, które ocenia tańszy Haiku.</div>
+      ${c.started ? '<div class="actions"><button class="ghost small" id="costReset">Wyzeruj licznik Sonneta</button></div>' : ''}` : ''}`;
+}
+function bindCostCard() {
+  for (const b of document.querySelectorAll('[data-cost]')) b.onclick = () => { costTab = b.dataset.cost; $('#costCard').innerHTML = costCard(); bindCostCard(); };
+  if ($('#costReset')) $('#costReset').onclick = (e) => {
+    if (!confirm('Wyzerować licznik Sonneta? Liczenie zacznie się od teraz. Opus zostaje bez zmian.')) return;
+    act1(e.target, async () => { await api('/api/cost/reset', { body: {} }); await refreshStatus(); toast('Licznik Sonneta wyzerowany'); $('#costCard').innerHTML = costCard(); bindCostCard(); });
+  };
+}
+
 // ---------- Ustawienia ----------
 async function renderSettings() {
   const s = settingsCache = await api('/api/settings');
@@ -1058,13 +1081,10 @@ async function renderSettings() {
       <h2>Stan systemu</h2>
       <div class="stat">Facebook: <b>${status.fb ? 'połączony ✅' : 'niepodłączony (tryb demo – posty nie trafiają na FB)'}</b></div>
       <div class="stat">AI: <b>${status.ai ? `posty ${esc(status.model)} · dopiski ${esc(status.modelFollowup)} · zdjęcia i wideo bez AI ✅` : 'brak klucza Anthropic (tryb demo – prosta ocena słownikowa)'}</b></div>
-      <div class="stat">Koszt AI ${status.costReset ? `od wyzerowania (${fmt(status.costFrom)})` : 'w ostatnich 30 dniach'}: <b>${(status.cost30d || 0).toFixed(2)} $</b> · AI oceniło <b>${status.costAi}</b> z ${status.count30d} wiadomości
-        ${status.costAi ? `(średnio ${(status.cost30d / status.costAi * 100).toFixed(1)} centa za ocenioną)` : ''}
-        <br>📅 Średnio dziennie: <b>${(status.cost30d / status.costDays).toFixed(2)} $</b> · <b>${Math.round(status.costAi / status.costDays)}</b> wiadomości ocenionych przez AI (wszystkich przychodzi ${Math.round(status.count30d / status.costDays)})
-        <button class="ghost small" id="costReset">Wyzeruj licznik</button></div>
       <div class="actions"><button class="btn" id="fbcheck">Sprawdź połączenie z Facebookiem</button></div>
       <div id="fbresult"></div>
     </div>
+    <div class="card" id="costCard">${costCard()}</div>
     <div class="card">
       <h2>🔒 Bezpieczeństwo</h2>
       <div id="secBody"><span class="spinner"></span></div>
@@ -1201,10 +1221,7 @@ async function renderSettings() {
     }
     $('#fbresult').innerHTML = `<div class="sub-panel stat">${rows.map((r) => `<div>${r}</div>`).join('')}</div>`;
   });
-  $('#costReset').onclick = (e) => {
-    if (!confirm('Wyzerować licznik kosztów AI? Liczenie zacznie się od teraz.')) return;
-    act1(e.target, async () => { await api('/api/cost/reset', { body: {} }); await refreshStatus(); toast('Licznik kosztów wyzerowany'); renderSettings(); });
-  };
+  bindCostCard();
   $('#save').onclick = (e) => act1(e.target, async () => {
     settingsCache = await api('/api/settings', { method: 'PUT', body: {
       interval_minutes: $('#interval').value,
