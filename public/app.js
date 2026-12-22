@@ -10,9 +10,9 @@ const VERDICT = {
   publish: '✅ Do publikacji', needs_edit: '✏️ Wymaga poprawek', commercial: '💰 Komercyjne',
   reject: '⛔ Odrzucić', manual_check: '👀 Sprawdź ręcznie', conversation: '💬 Rozmowa',
 };
-// Zakładka „Posty” ma w środku przełącznik – `tab` trzyma wybraną listę.
-const POST_TABS = [['recent', '🗂 Wszystko'], ['queued', '🕒 Kolejka'], ['published', '✅ Opublikowane'], ['rejected', '⛔ Odrzucone'], ['auto', '🤖 Automat'], ['failed', '⚠️ Błędy']];
-
+// Zakładka „Posty” ma dwa osobne widoki: to, co idzie na stronę (kolejka + opublikowane), i to, co odpadło (odrzucone + automat).
+const CLOSED_TABS = [['closed', 'Wszystkie odrzucone'], ['rejected_auto', '🤖 Odrzucił automat'], ['auto_posts', '🤖 Puścił automat']];
+const isClosedTab = () => CLOSED_TABS.some(([k]) => k === tab);
 const isInboxTab = () => tab === 'new' || tab === 'conversations';
 
 // ---------- Szybkie odpowiedzi (szablony z wyzwalaczami) ----------
@@ -100,7 +100,7 @@ async function refreshStatus() {
 document.getElementById('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]');
   if (!b) return;
-  tab = b.dataset.tab === 'posts' ? 'recent' : b.dataset.tab;
+  tab = b.dataset.tab;
   if (tab === "mailbox") mailboxPerson = null;
   for (const x of document.querySelectorAll('#tabs button')) x.classList.toggle('active', x === b);
   cards.clear();
@@ -109,14 +109,12 @@ document.getElementById('tabs').addEventListener('click', (e) => {
   render();
 });
 
-// Przełącznik list w „Postach”; przy odrzuconych dodatkowo filtr „tylko automat”.
+// Przełącznik dwóch widoków w „Postach”; w drugim dodatkowo filtry.
 function postTabsBar() {
-  const c = status?.counts || {};
-  const on = tab === 'rejected_auto' ? 'rejected' : tab;
-  const n = { queued: c.queued, auto: c.auto, failed: c.failed };
-  const chip = (k, l, active) => `<button class="chip-btn${active ? ' on' : ''}" data-pt="${k}">${l}${n[k] ? ` <b>${n[k]}</b>` : ''}</button>`;
-  return `<div class="job-subtabs">${POST_TABS.filter(([k]) => k !== 'failed' || c.failed || tab === 'failed').map(([k, l]) => chip(k, l, k === on)).join('')}</div>${
-    on === 'rejected' ? `<div class="job-subtabs">${chip('rejected', 'Wszystkie', tab === 'rejected')}${chip('rejected_auto', '🤖 Tylko przez automat', tab === 'rejected_auto')}</div>` : ''}`;
+  const chip = (k, l, active) => `<button class="chip-btn${active ? ' on' : ''}" data-pt="${k}">${l}</button>`;
+  const closed = isClosedTab();
+  return `<div class="post-views">${chip('posts', '🕒 Kolejka i opublikowane', !closed)}${chip('closed', '⛔ Odrzucone i automat', closed)}</div>${
+    closed ? `<div class="job-subtabs">${CLOSED_TABS.map(([k, l]) => chip(k, l, k === tab)).join('')}</div>` : ''}`;
 }
 main.addEventListener('click', (e) => {
   const b = e.target.closest('[data-pt]');
@@ -132,10 +130,16 @@ async function render() {
     if (tab === 'mailbox') return mailboxPerson ? renderPerson(mailboxPerson) : renderMailbox();
     if (tab === 'jobs') return renderJobs();
     const asked = tab;
+    if (tab === 'posts' || isClosedTab()) {
+      const [st, ...lists] = await Promise.all([settingsCache || api('/api/settings'),
+        ...(tab === 'posts' ? ['failed', 'queued', 'published'] : [tab]).map((l) => api(`/api/submissions?status=${l}`))]);
+      settingsCache = st;
+      if (tab === asked) renderPosts(lists);
+      return;
+    }
     const items = await api(`/api/submissions?status=${tab}`);
     if (tab !== asked) return; // w międzyczasie przełączono listę
-    if (isInboxTab()) return renderInbox(items);
-    return renderList(items);
+    return renderInbox(items);
   } catch (err) {
     main.innerHTML = `<div class="empty error-text">${esc(err.message)}</div>`;
   }
@@ -918,31 +922,32 @@ function renderStats(st) {
 }
 
 // ---------- Pozostałe listy ----------
-function renderList(items) {
-  if (tab === 'auto' && !settingsCache) { api('/api/settings').then((st) => { settingsCache = st; render(); }); return; }
+function renderPosts(lists) {
+  const items = lists.flat();
   const autoOn = settingsCache?.auto_publish === '1';
-  const rejectedAll = Math.max(items.length, status?.counts?.rejected || 0);
-  const head = postTabsBar() + (tab === 'auto'
-    ? `<div class="card auto-head">
-        <label class="switch-row"><input type="checkbox" id="autoToggle" ${autoOn ? 'checked' : ''}>
-          <span><b>${autoOn ? '🟢 Automat WŁĄCZONY' : '🔴 Automat WYŁĄCZONY'}</b><br>
-          <span class="stat">AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Osobom szukającym pracy i ogłoszeniom „kupię / sprzedam / oddam” samo odpisuje szablonem „Do grupy”, a prośby o leki odrzuca szablonem „Leki” (jeśli masz go w Ustawieniach). Każdy taki post czeka w kolejce min. 15 min – możesz go tu wstrzymać albo usunąć już po publikacji.</span></span>
-        </label></div>`
-    : tab === 'queued' && settingsCache
-    ? `<div class="card stat">Odstęp między postami: <b>${esc(settingsCache.interval_minutes)} min</b>
-       <button class="ghost small" id="reflow" style="float:right">Przelicz kolejkę</button></div>`
-    : tab === 'rejected' && items.length
-      ? `<div class="card list-head"><span class="stat">Odrzucone i obsłużone: <b>${rejectedAll}</b>${rejectedAll > items.length ? ` (widać ${items.length} najnowszych)` : ''} · trzymane na serwerze maks. 180 dni</span>
-         <button class="btn danger small" id="clearRejected">🗑 Wyczyść odrzucone</button></div>` : '');
-  if (!items.length) {
-    const msg = { auto: 'Automat jeszcze nic nie puścił.', queued: 'Kolejka jest pusta.', published: 'Nic jeszcze nie opublikowano.', recent: 'Jeszcze nic się nie wydarzyło.', rejected: 'Brak odrzuconych.', rejected_auto: 'Automat jeszcze nic nie odrzucił.', failed: 'Brak błędów.' }[tab];
-    main.innerHTML = head + `<div class="empty">${msg}</div>`;
+  const rejectedAll = status?.counts?.rejected || 0;
+  const section = (title, list, empty, tools = '') => `<div class="sec-head"><h2>${title}</h2>${tools}</div>${
+    list.length ? list.map(listCard).join('') : `<div class="card stat">${empty}</div>`}`;
+  let body;
+  if (tab === 'posts') {
+    const [failed, queued, published] = lists;
+    body = (failed.length ? section(`⚠️ Błędy publikacji (${failed.length})`, failed, '') : '')
+      + section(`🕒 W kolejce (${queued.length})`, queued, 'Kolejka jest pusta.',
+        `<span class="stat">odstęp ${esc(settingsCache.interval_minutes)} min</span>${queued.length ? '<button class="ghost small" id="reflow">Przelicz kolejkę</button>' : ''}`)
+      + section('✅ Opublikowane', published, 'Nic jeszcze nie opublikowano.');
   } else {
-    main.innerHTML = head + items.map(listCard).join('');
+    body = `<div class="card auto-head">
+        <label class="switch-row"><input type="checkbox" id="autoToggle" ${autoOn ? 'checked' : ''}>
+          <span><b>${autoOn ? '🟢 Automat WŁĄCZONY' : '🔴 Automat WYŁĄCZONY'}</b></span></label>
+        <details class="stat"><summary>Co robi automat?</summary>AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Osobom szukającym pracy i ogłoszeniom „kupię / sprzedam / oddam” samo odpisuje szablonem „Do grupy”, a prośby o leki odrzuca szablonem „Leki” (jeśli masz go w Ustawieniach). Każdy post do publikacji czeka w kolejce min. 15 min – możesz go wstrzymać albo usunąć już po publikacji.</details></div>`
+      + (items.length ? items.map(listCard).join('') : `<div class="empty">${{ closed: 'Brak odrzuconych.', rejected_auto: 'Automat jeszcze nic nie odrzucił.', auto_posts: 'Automat jeszcze nic nie puścił.' }[tab]}</div>`)
+      + (tab === 'closed' && rejectedAll ? `<div class="card list-head"><span class="stat">Odrzucone i obsłużone: <b>${rejectedAll}</b> · lista pokazuje 100 najnowszych · trzymane maks. 180 dni</span>
+         <button class="btn danger small" id="clearRejected">🗑 Wyczyść odrzucone</button></div>` : '');
   }
+  main.innerHTML = postTabsBar() + body;
   $('#autoToggle')?.addEventListener('change', async (e) => {
     const on = e.target.checked;
-    if (!on && !confirm('Wyłączyć automatyczną publikację? Posty, które już czekają w kolejce, zostaną – możesz je wstrzymać poniżej.')) { e.target.checked = true; return; }
+    if (!on && !confirm('Wyłączyć automatyczną publikację? Posty, które już czekają w kolejce, zostaną – możesz je wstrzymać w „Kolejka i opublikowane”.')) { e.target.checked = true; return; }
     settingsCache = await api('/api/settings', { method: 'PUT', body: { auto_publish: on ? '1' : '0' } });
     toast(on ? '🟢 Automat włączony' : '🔴 Automat wyłączony');
     render();

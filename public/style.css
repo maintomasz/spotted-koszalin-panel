@@ -271,6 +271,11 @@ table.matrix td.zero { color: var(--muted); }
 
 /* ---------- Praca (ogłoszenia ze strony) ---------- */
 nav button.has-error::after { content: '⚠️'; margin-left: 4px; }
+.post-views { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.post-views .chip-btn { padding: 11px 8px; border-radius: 10px; font-weight: 600; white-space: normal; }
+.post-views .chip-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 22px 0 10px; }
+.sec-head h2 { margin: 0; font-size: 17px; }
 .job-subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .job-subtabs .chip-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 .job-head { display: flex; gap: 12px; align-items: center; margin: 4px 0 8px; }

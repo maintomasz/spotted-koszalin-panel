@@ -355,8 +355,6 @@ app.use('/media', express.static(MEDIA_DIR, { maxAge: '7d' }));
 app.use(express.static(path.join(here, '..', 'public'), { setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 
 const LISTS = {
-  // „Posty”: wszystko, z czym ostatnio coś się stało (zaplanowano, opublikowano, odrzucono…), najnowsze na górze.
-  recent: "status NOT IN ('new') ORDER BY MAX(COALESCE(published_at, 0), COALESCE(decided_at, 0)) DESC LIMIT 100",
   new: "status = 'new' ORDER BY created_at ASC",
   queued: "status IN ('queued','publishing') ORDER BY scheduled_at ASC",
   published: "status = 'published' ORDER BY published_at DESC LIMIT 100",
@@ -364,6 +362,10 @@ const LISTS = {
   rejected: "status IN ('rejected','handled') ORDER BY decided_at DESC LIMIT 100",
   // Tylko odrzucone samodzielnie przez automat (leki, odesłane na grupę).
   rejected_auto: "status = 'rejected' AND (',' || flags || ',' LIKE '%,auto_grupa,%' OR ',' || flags || ',' LIKE '%,auto_leki,%') ORDER BY decided_at DESC LIMIT 200",
+  // „Odrzucone i automat”: wszystko, co nie poszło na stronę.
+  closed: "status IN ('rejected','handled','commercial','conversation') ORDER BY decided_at DESC LIMIT 100",
+  // Posty puszczone przez automat (także wstrzymane przez moderatora).
+  auto_posts: "(',' || flags || ',' LIKE '%,auto,%' OR ',' || flags || ',' LIKE '%,auto_stopped,%') ORDER BY decided_at DESC LIMIT 200",
   commercial: "status = 'commercial' ORDER BY decided_at DESC LIMIT 200",
   // Wszystko, co puścił automat (także wycofane przez moderatora i usunięte z FB).
   auto: "(',' || flags || ',') LIKE '%,auto%' ORDER BY decided_at DESC LIMIT 200",
