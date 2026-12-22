@@ -42,6 +42,7 @@ export function recentDecision(senderId) {
 export function canSkipThanks(senderId) {
   const since = Date.now() - DAY;
   if (getThread(senderId)?.state === 'open') return false;
+  if (sentAdRecently(senderId)) return false; // po reklamie nawet „ok” ma być widoczne dla moderatora
   const last = db.prepare('SELECT status FROM submissions WHERE sender_id = ? AND MAX(created_at, COALESCE(published_at, 0), COALESCE(decided_at, 0)) > ? ORDER BY id DESC LIMIT 1').get(senderId, since);
   if (!['new', 'queued', 'publishing', 'published', 'rejected'].includes(last?.status)) return false;
   return !db.prepare("SELECT 1 FROM messages WHERE sender_id = ? AND direction = 'out' AND kind = 'reply' AND created_at > ? LIMIT 1").get(senderId, since);

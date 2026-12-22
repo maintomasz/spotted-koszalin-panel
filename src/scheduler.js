@@ -156,9 +156,11 @@ async function runAi() {
     (async () => {
       const sub = getSubmission(id);
       const startedVersion = sub.updated_at;
+      const afterAd = sentAdRecently(sub.sender_id, sub.id);
+      const adFlags = afterAd ? { flags: [...new Set([...String(sub.flags || '').split(',').filter(Boolean), 'po_reklamie'])].join(',') } : {};
       // Oszczędność: wiadomości ze zdjęciami lub wideo ocenia tylko moderator (AI ich nie analizuje).
       if (sub.has_video || (sub.attachments || []).some((a) => a.type === 'image' || a.type === 'video' || a.type === 'image_error')) {
-        updateSubmission(id, { ai_status: 'skipped', ai_result: null, ai_error: null });
+        updateSubmission(id, { ai_status: 'skipped', ai_result: null, ai_error: null, ...adFlags });
         aiBusy--;
         return;
       }
@@ -170,8 +172,8 @@ async function runAi() {
         aiBusy--;
         return;
       }
-      if (!forced && sentAdRecently(sub.sender_id, sub.id)) {
-        updateSubmission(id, { ai_status: 'skipped', ai_result: null, ai_error: null, flags: [...new Set([...String(sub.flags || '').split(',').filter(Boolean), 'po_reklamie'])].join(',') });
+      if (!forced && afterAd) {
+        updateSubmission(id, { ai_status: 'skipped', ai_result: null, ai_error: null, ...adFlags });
         aiBusy--;
         return;
       }
@@ -304,7 +306,7 @@ async function runFollowups() {
       let summary = '';
       let preset = null;
       // „ok” po ofercie reklamy albo w rozmowie z adminem może znaczyć „tak, chcę” – wtedy zawsze pytamy AI.
-      const plain = !atts.length && ['published', 'rejected', 'new'].includes(decision?.status) && isPlainThanks(text);
+      const plain = !atts.length && ['published', 'rejected', 'new'].includes(decision?.status) && isPlainThanks(text) && !sentAdRecently(senderId);
       if (plain) kind = 'thanks';
       else if (atts.some((a) => ['image', 'video', 'image_error'].includes(a.type))) kind = 'new_submission'; // zdjęcia i wideo bez AI → karta dla moderatora
       else if (sentAdRecently(senderId)) kind = 'new_submission'; // po reklamie bez AI → karta dla moderatora

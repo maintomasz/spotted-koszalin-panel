@@ -275,8 +275,15 @@ nav button.has-error::after { content: '⚠️'; margin-left: 4px; }
 .post-views { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
 .post-views .chip-btn { padding: 11px 8px; border-radius: 10px; font-weight: 600; white-space: normal; }
 .post-views .chip-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
-.sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 22px 0 10px; }
-.sec-head h2 { margin: 0; font-size: 17px; }
+/* Sekcje w „Postach”: każda ma własną belkę i kolorową krawędź kart. */
+.sec { --sec: var(--info); --sec-bg: var(--info-bg); margin-bottom: 34px; }
+.sec-queued { --sec: var(--warn); --sec-bg: var(--warn-bg); }
+.sec-published { --sec: var(--ok); --sec-bg: var(--ok-bg); }
+.sec-failed, .sec-closed { --sec: var(--bad); --sec-bg: var(--bad-bg); }
+.sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: var(--sec-bg); border: 1px solid var(--sec); }
+.sec-head h2 { margin: 0; font-size: 15px; color: var(--sec); }
+.sec .card { border-left: 4px solid var(--sec); }
+.ad-notice { background: var(--money-bg); color: var(--money); }
 .job-subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .job-subtabs .chip-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 .job-head { display: flex; gap: 12px; align-items: center; margin: 4px 0 8px; }

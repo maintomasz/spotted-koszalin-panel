@@ -362,8 +362,8 @@ const LISTS = {
   rejected: "status IN ('rejected','handled') ORDER BY decided_at DESC LIMIT 100",
   // Tylko odrzucone samodzielnie przez automat (leki, odesłane na grupę).
   rejected_auto: "status = 'rejected' AND (',' || flags || ',' LIKE '%,auto_grupa,%' OR ',' || flags || ',' LIKE '%,auto_leki,%') ORDER BY decided_at DESC LIMIT 200",
-  // „Odrzucone i automat”: wszystko, co nie poszło na stronę.
-  closed: "status IN ('rejected','handled','commercial','conversation') ORDER BY decided_at DESC LIMIT 100",
+  // „Odrzucone i automat”: co nie poszło na stronę (bez „obsłużonych ręcznie” – to już zdecydowane).
+  closed: "status IN ('rejected','commercial','conversation') ORDER BY decided_at DESC LIMIT 100",
   // Posty puszczone przez automat (także wstrzymane przez moderatora).
   auto_posts: "(',' || flags || ',' LIKE '%,auto,%' OR ',' || flags || ',' LIKE '%,auto_stopped,%') ORDER BY decided_at DESC LIMIT 200",
   commercial: "status = 'commercial' ORDER BY decided_at DESC LIMIT 200",

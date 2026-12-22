@@ -216,9 +216,10 @@ function fillCard(c, s) {
   const otherAtt = (s.attachments || []).filter((a) => a.type !== 'image' && a.type !== 'video');
   const aiPending = s.ai_status === 'pending' || s.ai_status === 'running';
   const skipped = s.ai_status === 'skipped';
+  const afterAd = skipped && String(s.flags || '').split(',').includes('po_reklamie');
   const verdict = aiPending ? 'pending' : s.ai_status === 'error' ? 'error' : skipped ? 'manual_check' : ai?.verdict || 'manual_check';
   const verdictLabel = aiPending ? '<span class="spinner"></span> AI ocenia…' : s.ai_status === 'error' ? '⚠️ Błąd AI'
-    : skipped && String(s.flags || '').split(',').includes('po_reklamie') && !(s.attachments || []).length ? '💰 Bez oceny AI – wcześniej była reklama'
+    : afterAd ? '💰 Ważne: pisze po reklamie'
     : skipped ? `${s.has_video ? '🎬' : (s.attachments || []).length ? '📷' : '📝'} Bez oceny AI – sprawdź sam` : VERDICT[verdict];
   const suggested = ai && ai.suggested_text ? ai.suggested_text : s.original_text;
   const changed = !!(ai?.suggested_text && ai.suggested_text.trim() !== (s.original_text || '').trim());
@@ -229,7 +230,7 @@ function fillCard(c, s) {
 
   el.innerHTML = `
     <div class="top">
-      <span class="badge v-${verdict}">${verdictLabel}</span>
+      <span class="badge v-${afterAd ? 'commercial' : verdict}">${verdictLabel}</span>
       <span class="meta-r">${esc(who)} · ${fmtShort(s.created_at)} ${windowLeft(s)}</span>
     </div>
     ${ai?.summary && !aiPending ? `<div class="summary">${ai.category ? `<span class="cat">${esc(CATEGORY[ai.category] || ai.category)}</span> ` : ''}${esc(ai.summary.replace(/^\[DEMO – bez AI\]\s*/, ''))}</div>` : ''}
@@ -237,6 +238,7 @@ function fillCard(c, s) {
     ${s.ai_status === 'error' ? `<div class="error-text">${esc(s.ai_error)}</div>` : ''}
     ${issues.length ? `<div class="chips">${issues.map((i) =>
       `<span class="chip sev-${esc(i.severity)}" title="${esc(i.description)}">${esc(ISSUE[i.type] || i.type)}</span>`).join('')}</div>` : ''}
+    ${afterAd ? '<div class="notice ad-notice">Ta osoba w ostatnich 48 godzinach wysłała reklamę. AI nie oceniało tej wiadomości – przeczytaj ją sam.</div>' : ''}
     ${String(s.flags || '').includes('author_edit') ? '<div class="notice">⚠️ Autor dopisał coś, gdy post czekał w kolejce – publikacja wstrzymana. Sprawdź tekst i zatwierdź ponownie.</div>' : ''}
     ${videoBlock(s)}
     ${otherAtt.length ? `<div class="notice info">Inne załączniki (${otherAtt.map((a) => esc(a.type)).join(', ')}) – sprawdź w skrzynce FB.</div>` : ''}
@@ -927,21 +929,25 @@ function renderPosts(lists) {
   const items = lists.flat();
   const autoOn = settingsCache?.auto_publish === '1';
   const rejectedAll = status?.counts?.rejected || 0;
-  const section = (title, list, empty, tools = '') => `<div class="sec-head"><h2>${title}</h2>${tools}</div>${
-    list.length ? list.map(listCard).join('') : `<div class="card stat">${empty}</div>`}`;
+  const section = (kind, title, list, empty, tools = '') => `<section class="sec sec-${kind}"><div class="sec-head"><h2>${title}</h2>${tools}</div>${
+    list.length ? list.map(listCard).join('') : `<div class="card stat">${empty}</div>`}</section>`;
   let body;
   if (tab === 'posts') {
     const [failed, queued, published] = lists;
-    body = (failed.length ? section(`⚠️ Błędy publikacji (${failed.length})`, failed, '') : '')
-      + section(`🕒 W kolejce (${queued.length})`, queued, 'Kolejka jest pusta.',
+    body = (failed.length ? section('failed', `⚠️ Błędy publikacji (${failed.length})`, failed, '') : '')
+      + section('queued', `🕒 W KOLEJCE – jeszcze nie wyszły (${queued.length})`, queued, 'Kolejka jest pusta.',
         `<span class="stat">odstęp ${esc(settingsCache.interval_minutes)} min</span>${queued.length ? '<button class="ghost small" id="reflow">Przelicz kolejkę</button>' : ''}`)
-      + section('✅ Opublikowane', published, 'Nic jeszcze nie opublikowano.');
+      + section('published', '✅ OPUBLIKOWANE – już na stronie', published, 'Nic jeszcze nie opublikowano.');
   } else {
     body = `<div class="card auto-head">
         <label class="switch-row"><input type="checkbox" id="autoToggle" ${autoOn ? 'checked' : ''}>
           <span><b>${autoOn ? '🟢 Automat WŁĄCZONY' : '🔴 Automat WYŁĄCZONY'}</b></span></label>
         <details class="stat"><summary>Co robi automat?</summary>AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Osobom szukającym pracy i ogłoszeniom „kupię / sprzedam / oddam” samo odpisuje szablonem „Do grupy”, a prośby o leki odrzuca szablonem „Leki” (jeśli masz go w Ustawieniach). Każdy post do publikacji czeka w kolejce min. 15 min – możesz go wstrzymać albo usunąć już po publikacji.</details></div>`
-      + (items.length ? items.map(listCard).join('') : `<div class="empty">${{ closed: 'Brak odrzuconych.', rejected_auto: 'Automat jeszcze nic nie odrzucił.', auto_posts: 'Automat jeszcze nic nie puścił.' }[tab]}</div>`)
+      + section(...{
+        closed: ['closed', '⛔ ODRZUCONE – nie poszły na stronę', items, 'Brak odrzuconych.'],
+        rejected_auto: ['closed', '🤖 ODRZUCIŁ AUTOMAT', items, 'Automat jeszcze nic nie odrzucił.'],
+        auto_posts: ['published', '🤖 PUŚCIŁ AUTOMAT', items, 'Automat jeszcze nic nie puścił.'],
+      }[tab])
       + (tab === 'closed' && rejectedAll ? `<div class="card list-head"><span class="stat">Odrzucone i obsłużone: <b>${rejectedAll}</b> · lista pokazuje 100 najnowszych · trzymane maks. 180 dni</span>
          <button class="btn danger small" id="clearRejected">🗑 Wyczyść odrzucone</button></div>` : '');
   }
