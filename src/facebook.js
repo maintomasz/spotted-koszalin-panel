@@ -160,13 +160,24 @@ export async function editPost(postId, text) {
   return graph('POST', postId, { body: new URLSearchParams({ message: text }) });
 }
 
-// Stały link do opublikowanego posta (do wiadomości z podziękowaniem).
+// Numer profilu strony, pod który Facebook sam przekierowuje posty. Adres „strona_post” (samo ID z API) działa tylko
+// na komputerze – na telefonie kończy się logowaniem albo komunikatem „materiał niedostępny”.
+const PROFILE_ID = () => process.env.FB_PROFILE_ID || '100064651723961';
+export const postUrlBase = () => `https://www.facebook.com/${PROFILE_ID()}/posts/`;
+export function postUrl(postId) {
+  const m = /^\d+_(\d+)$/.exec(String(postId || ''));
+  return m ? postUrlBase() + m[1] : null;
+}
+
 // Usuwa post strony z Facebooka (np. post puszczony przez automat, który jednak nie powinien wisieć).
 export async function deletePost(postId) {
   return graph('DELETE', postId);
 }
 
+// Stały link do opublikowanego posta (do wiadomości z podziękowaniem).
 export async function getPermalink(postId) {
+  const url = postUrl(postId);
+  if (url) return url;
   try {
     const r = await graph('GET', postId, { params: { fields: 'permalink_url' } });
     if (r.permalink_url) return r.permalink_url.startsWith('/') ? `https://www.facebook.com${r.permalink_url}` : r.permalink_url;

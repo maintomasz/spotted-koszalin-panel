@@ -584,9 +584,15 @@ const STATUS_LABEL = {
 const KIND_LABEL = { auto_published: '🤖 podziękowanie po publikacji', auto_reject: '🤖 odrzucenie', auto_commercial: '🤖 oferta reklamy', system: '⚙️', reply: '' };
 const threadCards = new Map();
 
+// Link do posta działający też na telefonie (samo „strona_post” otwiera się tylko na komputerze).
+function fbPostUrl(id) {
+  const m = /^\d+_(\d+)$/.exec(String(id || ''));
+  return m && status.postUrlBase ? status.postUrlBase + m[1] : `https://www.facebook.com/${id}`;
+}
+
 function postLink(sub) {
   return sub?.fb_post_id && !String(sub.fb_post_id).startsWith('DEMO')
-    ? `<a href="https://www.facebook.com/${esc(sub.fb_post_id)}" target="_blank" rel="noopener">zobacz post ↗</a>` : '';
+    ? `<a href="${esc(fbPostUrl(sub.fb_post_id))}" target="_blank" rel="noopener">zobacz post ↗</a>` : '';
 }
 
 function renderThreads(items) {
@@ -1022,7 +1028,7 @@ function listCard(s) {
     actions = st === 'publishing' ? '' : '<button class="btn" data-act="now">🚀 Opublikuj teraz</button><button class="btn" data-act="restore">✋ Wstrzymaj (do decyzji)</button>';
   } else if (st === 'published') {
     what = '✅ Opublikowany'; when = s.published_at;
-    extra = s.fb_post_id && !s.fb_post_id.startsWith('DEMO') ? `<a href="https://www.facebook.com/${esc(s.fb_post_id)}" target="_blank" rel="noopener">zobacz na FB ↗</a>` : '<span>(tryb demo – nie wysłano na FB)</span>';
+    extra = s.fb_post_id && !s.fb_post_id.startsWith('DEMO') ? `<a href="${esc(fbPostUrl(s.fb_post_id))}" target="_blank" rel="noopener">zobacz na FB ↗</a>` : '<span>(tryb demo – nie wysłano na FB)</span>';
     actions = '<button class="btn" data-act="edit-pub">✏️ Popraw post</button><button class="btn danger" data-act="delete-pub">🗑 Usuń z FB</button>';
   } else if (st === 'failed') {
     what = '⚠️ Błąd publikacji'; extra = `<span class="error-text">${esc(s.publish_error)}</span>`;

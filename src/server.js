@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { db, DATA_DIR, MEDIA_DIR, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
 import { getSettings, saveSettings, getPresets } from './settings.js';
 import { aiEnabled, AI_MODEL, AI_MODEL_FOLLOWUP } from './ai.js';
-import { fbEnabled, verifySignature, saveMedia, diagnose, editPost, deletePost } from './facebook.js';
+import { fbEnabled, verifySignature, saveMedia, diagnose, editPost, deletePost, postUrlBase } from './facebook.js';
 import { listOpenThreads, getThread, upsertThread, sendAndLog, logMessage, deleteMessagesWhere } from './threads.js';
 import { handleWebhook, addToInbox, createSubmission } from './inbox.js';
 import { nextSlot, reflowQueue, startWorkers, urgentSlot, reflowFrom, URGENT_CATEGORIES } from './scheduler.js';
@@ -421,7 +421,7 @@ function costPeriod(from, to = null) {
 
 app.get('/api/status', (_req, res) => {
   res.json({
-    fb: fbEnabled(), ai: aiEnabled(), model: AI_MODEL, modelFollowup: AI_MODEL_FOLLOWUP, pageId: process.env.FB_PAGE_ID || null,
+    fb: fbEnabled(), ai: aiEnabled(), model: AI_MODEL, modelFollowup: AI_MODEL_FOLLOWUP, pageId: process.env.FB_PAGE_ID || null, postUrlBase: postUrlBase(),
     costs: { sonnet: costPeriod(Math.max(SONNET_FROM, costResetAt())), opus: costPeriod(OPUS_FROM, SONNET_FROM) },
     counts: {
       ...Object.fromEntries(Object.keys(LISTS).map((k) => [k,
