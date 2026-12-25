@@ -106,10 +106,25 @@ export async function maybeAutoRedirect(id, result) {
   return true;
 }
 
+// Wiadomość testowa z panelu: te same warunki i kontrola co przy automacie, ale wynik tylko dopisujemy do karty – nic nie publikujemy.
+async function testAutoPublish(sub, result, settings) {
+  const block = autoBlockReason({ ...sub, source: 'facebook' }, result);
+  let note = `automat by nie puścił (${block})`;
+  let cost = 0;
+  if (!block) {
+    const r = await autoPublishCheck({ originalText: sub.original_text, finalText: (result.suggested_text || sub.original_text).trim(), settings });
+    cost = r.cost;
+    note = `automat by ${r.result.safe ? 'puścił' : 'nie puścił'}: ${r.result.reason}`;
+  }
+  const fresh = getSubmission(sub.id);
+  updateSubmission(sub.id, { ai_cost_usd: (fresh.ai_cost_usd || 0) + cost, ai_result: { ...fresh.ai_result, auto_note: `🤖 TEST: ${note}` } });
+}
+
 async function maybeAutoPublish(id, result) {
   const settings = getSettings();
   if (settings.auto_publish !== '1') return;
   const sub = getSubmission(id);
+  if (sub.source === 'test') return testAutoPublish(sub, result, settings);
   if (autoBlockReason(sub, result)) return;
   const finalText = (result.suggested_text || sub.original_text).trim();
   const { result: check, cost } = await autoPublishCheck({ originalText: sub.original_text, finalText, settings });
