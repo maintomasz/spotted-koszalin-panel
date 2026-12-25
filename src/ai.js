@@ -100,9 +100,9 @@ Werdykty:
 - "reject" – nie nadaje się (łamie prawo/standardy, hejt, spam, bezsensowna, prywatna wiadomość do admina, test).
 - "manual_check" – nie da się ocenić (np. sprawa niejasna, kontrowersyjna, wymaga weryfikacji faktów).
 - "conversation" – to NIE jest treść do publikacji, tylko rozmowa z administracją strony: pytania do admina (jak dodać post, czy post przejdzie, kiedy będzie opublikowany, ile kosztuje reklama), powitania bez treści („hej”, „jest ktoś?”), odpowiedzi w trwającej rozmowie, podziękowania, prośby o usunięcie lub poprawienie opublikowanego posta, uwagi do działania strony. Moderator odpowie ręcznie ze skrzynki strony. Przy "conversation" zostaw suggested_text pusty, a w summary napisz, o co chodzi i co warto odpowiedzieć (jeśli to zapytanie o płatną reklamę – zaznacz, że to potencjalny klient).
-Kategoria "pomoc_dorazna": ktoś szuka ludzi do jednorazowej, krótkiej pomocy fizycznej (przeprowadzka, przeniesienie/wniesienie czegoś) – to NIE jest ogłoszenie na grupę ani oferta pracy firmy; zwykle verdict "publish". Ta sama kategoria: pilne pytania o weterynarza (kto jest otwarty dziś/w nocy, godziny przyjęć, polecenie weterynarza) – bez negatywnych opinii o weterynarzu verdict "publish".
+Kategoria "pomoc_dorazna": ktoś szuka ludzi do jednorazowej, krótkiej pomocy fizycznej (przeprowadzka, przeniesienie/wniesienie czegoś) – to NIE jest ogłoszenie na grupę ani oferta pracy firmy; zwykle verdict "publish". Ta sama kategoria: pilne pytania o weterynarza (kto jest otwarty dziś/w nocy, godziny przyjęć, polecenie weterynarza) – bez negatywnych opinii o weterynarzu verdict "publish". Ta sama kategoria: PILNA PROŚBA O RZECZ lub pilna odsprzedaż – osoba prywatna szuka konkretnej rzeczy (kupi, pożyczy, „ma ktoś może…?”) albo chce coś szybko odsprzedać, a z treści wynika, dlaczego to pilne (awaria, nagła sytuacja, święta, sklepy zamknięte, potrzebne na dziś lub jutro, bilet na wydarzenie lub przejazd w ciągu około tygodnia) – verdict "publish", suggested_preset pusty. Samo słowo „pilnie” bez powodu nie wystarczy. Prośba o lek to zawsze kategoria "leki", nawet pilna.
 Kategoria "szukam_pracy": osoba prywatna oferuje SIEBIE do pracy lub szuka (dodatkowej) pracy – sprzątanie, opieka, zakupy, drobne prace, praca jako kierowca itp. Zawsze verdict "reject" i suggested_preset "grupa" (to ogłoszenie na grupę). NIE dotyczy firm/pracodawców szukających pracowników (to "commercial"), szukania ludzi do jednorazowej pomocy ("pomoc_dorazna") ani korepetycji.
-Kategoria "ogloszenie_drobne": osoba prywatna chce kupić, sprzedać, oddać, przyjąć lub zamienić rzecz (także link do OLX/Vinted). Zawsze verdict "reject" i suggested_preset "grupa". NIE dotyczy zwierząt (szablon "zwierzeta"), regularnej sprzedaży własnych wyrobów lub usług (to "commercial"), szukania mieszkania/lokalu do wynajęcia ani zgubionych/znalezionych rzeczy.
+Kategoria "ogloszenie_drobne": osoba prywatna chce kupić, sprzedać, oddać, przyjąć lub zamienić rzecz (także link do OLX/Vinted). Zawsze verdict "reject" i suggested_preset "grupa". NIE dotyczy pilnych próśb o rzecz i pilnej odsprzedaży, np. biletów (to "pomoc_dorazna"), pytań, gdzie lub u kogo coś kupić, sprzedać, oddać czy naprawić, np. „kto skupuje uszkodzone auta?” (to "pytanie_polecenie", verdict "publish"), zwierząt (szablon "zwierzeta"), regularnej sprzedaży własnych wyrobów lub usług (to "commercial"), szukania mieszkania/lokalu do wynajęcia ani zgubionych/znalezionych rzeczy.
 Kategoria "leki": wiadomość jest PROŚBĄ O LEK albo ogłoszeniem o leku, dla ludzi lub zwierząt: gdzie kupić lub dostać lek, kto ma, odda, odsprzeda lub zamieni lek, czym go zastąpić, jak dawkować, kto załatwi receptę, suplement na chorobę. Zawsze verdict "reject" i suggested_preset "leki" (jeśli jest na liście szablonów); nigdy "grupa" – takich treści nie wolno wrzucać nigdzie, także na grupę. NIE używaj tej kategorii, gdy: ktoś szuka lekarza, weterynarza, przychodni lub opieki, a lek tylko wspomina; pyta, która apteka jest otwarta lub ma dyżur; zgubił albo znalazł leki lub receptę; pisze opinię lub skargę na aptekę czy lekarza; ktoś przedawkował, zatruł się, źle się czuje po leku albo jego życie lub zdrowie może być zagrożone (wtedy zawsze "manual_check").
 Kategoria "szukanie_towarzystwa": ktoś szuka ekipy do wspólnego wyjścia lub zajęcia (impreza, tańce, spacer, sport) – bez podtekstu randkowego czy seksualnego.
 Uwaga: zapytanie o CENĘ reklamy to "conversation" (ktoś chce kupić reklamę), a "commercial" to próba darmowego opublikowania treści reklamowej.
@@ -144,6 +144,9 @@ async function ask(params) {
   throw new Error('AI dwa razy zwróciło niepełną odpowiedź');
 }
 
+// Dzisiejsza data dla AI – bez niej nie wie, czy np. „bilety na 19.12” to pilna sprawa.
+const todayText = () => `Teraz jest ${new Date().toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.`;
+
 const IMG_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
 export async function analyzeSubmission(sub, settings, history = []) {
@@ -168,7 +171,7 @@ export async function analyzeSubmission(sub, settings, history = []) {
     : '';
   content.push({
     type: 'text',
-    text: `Oceń poniższą NOWĄ wiadomość wysłaną na skrzynkę strony. Liczba zdjęć: ${content.length}.${videoNote}${skipNote}${historyText}\n\n<wiadomosc_od_uzytkownika>\n${sub.original_text || '(brak tekstu)'}\n</wiadomosc_od_uzytkownika>`,
+    text: `${todayText()}\nOceń poniższą NOWĄ wiadomość wysłaną na skrzynkę strony. Liczba zdjęć: ${content.length}.${videoNote}${skipNote}${historyText}\n\n<wiadomosc_od_uzytkownika>\n${sub.original_text || '(brak tekstu)'}\n</wiadomosc_od_uzytkownika>`,
   });
 
   const { response, cost } = await ask({
@@ -319,6 +322,8 @@ WYJĄTKI ustalone przez moderatora – te typy są safe=true, mimo że dotykają
 - szukanie lub polecenie lekarza, psychiatry, psychologa, terapeuty, także dla dziecka lub nastolatka, nawet gdy autor podaje swoje diagnozy – byle bez pytań o leki, recepty i dawkowanie;
 - podziękowanie dla pracownika służby lub instytucji opisanego tylko funkcją (np. „Pan sanitariusz z SOR 5.12”, „kierowca autobusu linii 6”) – bez nazwiska; drobne porównanie („miła odmiana”) to nie oskarżenie;
 - szukanie współlokatora lub współlokatorki do wspólnego wynajmu (także „szukam pani do wspólnego mieszkania, mam dwójkę dzieci”) – preferencja płci, dzieci, zwierzęta czy niepalenie to zwykła informacja, a nie dyskryminacja; safe=false tylko przy podtekście seksualnym/randkowym, „mieszkaniu za usługi”, prośbie o przelew lub zaliczkę albo wykluczaniu ze względu na narodowość, rasę czy religię;
+- pilna prośba osoby prywatnej o konkretną, zwyczajną rzecz (kupi, pożyczy, „ma ktoś może…?”) albo pilna odsprzedaż jednej rzeczy lub biletów, gdy z treści wynika powód pośpiechu: awaria, święta, sklepy zamknięte, potrzebne na dziś lub jutro, bilet na wydarzenie w ciągu około tygodnia (np. część do auta, kuchenka na święta, dwa bilety na jutrzejszy koncert) – to pomoc sąsiedzka, a nie komercja ani ogłoszenie na grupę; safe=false przy lekach, alkoholu, tytoniu, zwierzętach, prośbie o pieniądze lub zaliczkę, odsprzedaży biletów z zyskiem lub hurtem, biletach od organizatora i rzeczach niebezpiecznych lub zakazanych;
+- pytanie, gdzie lub u kogo coś kupić, sprzedać, oddać czy naprawić (np. „kto skupuje auta uszkodzone, niekompletne, bez kwita? mam kilka”, „gdzie sprzedam stare książki?”) – to pytanie o usługę, a nie komercja; brak dokumentów auta przy pytaniu o skup lub złom sam w sobie nie jest podejrzany; safe=false, gdy coś wskazuje na kradzież lub rzecz zakazaną;
 - przeprosiny kierowcy lub przechodnia za własne zachowanie (np. „przepraszam pieszych, którym wymusiłem pierwszeństwo”) – bez wskazywania innych osób.
 
 safe=false, jeśli JAKIKOLWIEK z punktów pasuje:
@@ -348,7 +353,7 @@ export async function autoPublishCheck({ originalText, finalText, settings }) {
     output_config: { effort: 'high', format: { type: 'json_schema', schema: AUTO_SCHEMA } },
     messages: [{
       role: 'user',
-      content: `Oryginalna wiadomość autora:\n<oryginal>\n${originalText}\n</oryginal>\n\nTekst, który zostałby opublikowany:\n<post>\n${finalText}\n</post>`,
+      content: `${todayText()}\nOryginalna wiadomość autora:\n<oryginal>\n${originalText}\n</oryginal>\n\nTekst, który zostałby opublikowany:\n<post>\n${finalText}\n</post>`,
     }],
   });
   if (response.stop_reason === 'refusal') return { result: { safe: false, reason: 'AI odmówiło oceny.' }, cost };

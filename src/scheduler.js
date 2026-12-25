@@ -42,7 +42,7 @@ export function reflowQueue() {
 // Czas na wycofanie: post z automatu czeka w kolejce co najmniej tyle, zanim wyjdzie na stronę.
 export const AUTO_VETO_MS = 15 * MIN;
 const AUTO_CATEGORIES = ['pytanie_polecenie', 'pomoc_dorazna', 'szukanie_towarzystwa', 'zgubione_znalezione', 'podziekowanie', 'spotted'];
-// Pilne prośby o pomoc (przeprowadzka, przeniesienie) – krótszy czas na wycofanie i miejsce na początku kolejki.
+// Pilne prośby o pomoc (przeprowadzka, przeniesienie, weterynarz, pilnie potrzebna rzecz) – krótszy czas na wycofanie i miejsce na początku kolejki.
 export const URGENT_CATEGORIES = ['pomoc_dorazna'];
 const AUTO_VETO_URGENT_MS = 5 * MIN;
 
