@@ -3,7 +3,7 @@ import { db, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere }
 import { getSettings, fillPublishedTemplate, migrateSettings, getPresets } from './settings.js';
 import { analyzeSubmission, classifyFollowup, isPlainThanks, autoPublishCheck } from './ai.js';
 import { fbEnabled, publishPost, getPermalink, getUserName } from './facebook.js';
-import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, sentAdRecently, deleteMessagesWhere } from './threads.js';
+import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, sentAdRecently, refreshAdTalk, deleteMessagesWhere } from './threads.js';
 import { createSubmission } from './inbox.js';
 
 const MIN = 60 * 1000;
@@ -59,6 +59,7 @@ export function autoBlockReason(sub, result) {
   const text = (result.suggested_text || sub.original_text || '').trim();
   if (sub.source !== 'facebook') return 'nie z Messengera';
   if (sub.status !== 'new') return 'zmienił się status';
+  if (sentAdRecently(sub.sender_id, sub.id)) return 'trwa rozmowa o reklamie';
   if (result.verdict !== 'publish') return 'AI nie dało ✅';
   if (!AUTO_CATEGORIES.includes(result.category)) return `kategoria ${result.category}`;
   // Drobne uwagi ogólne (np. „pilnuj komentarzy”) nie blokują – blokuje każda uwaga o danych, tablicach, reklamie itp. albo poważniejsza.
@@ -91,6 +92,7 @@ export async function maybeAutoRedirect(id, result) {
   if (!rule || result.verdict !== 'reject' || result.suggested_preset !== rule.preset) return false;
   const sub = getSubmission(id);
   if (sub.source !== 'facebook' || !sub.sender_id || sub.status !== 'new') return false;
+  if (sentAdRecently(sub.sender_id, id)) return false; // trwa rozmowa o reklamie – odpisuje moderator
   if (String(sub.flags || '').includes('_stopped')) return false; // moderator przywrócił – nie odrzucamy drugi raz
   if (sub.has_video || (sub.attachments || []).length) return false;
   if (Date.now() - sub.last_user_message_at > 23 * 3600 * 1000) return false;
@@ -158,6 +160,7 @@ export function reflowFrom(urgentId) {
   }
 }
 
+const AD_PRESETS = ['reklama', 'cennik'];
 let aiBusy = 0;
 const AI_CONCURRENCY = 2;
 
@@ -169,7 +172,9 @@ async function runAi() {
     aiBusy++;
     updateSubmission(id, { ai_status: 'running' });
     (async () => {
+      if (getSubmission(id).source === 'facebook') await refreshAdTalk(getSubmission(id).sender_id);
       const sub = getSubmission(id);
+      if (sub.status !== 'new') { updateSubmission(id, { ai_status: 'skipped' }); aiBusy--; return; } // moderator zdążył zdecydować
       const startedVersion = sub.updated_at;
       const afterAd = sentAdRecently(sub.sender_id, sub.id);
       const adFlags = afterAd ? { flags: [...new Set([...String(sub.flags || '').split(',').filter(Boolean), 'po_reklamie'])].join(',') } : {};
@@ -179,10 +184,10 @@ async function runAi() {
         aiBusy--;
         return;
       }
-      // Oszczędność: po reklamie AI nie ocenia już dalszych wiadomości tej osoby (48 h) – karta czeka na moderatora.
+      // Oszczędność: po reklamie AI nie ocenia już dalszych wiadomości tej osoby – karta czeka na moderatora.
       // „Oceń ponownie” (flaga force_ai) zawsze ocenia.
       const forced = String(sub.flags || '').split(',').includes('force_ai');
-      if (!forced && sub.ai_result?.verdict === 'commercial') { // autor dopisał coś do karty już uznanej za reklamę
+      if (!forced && (sub.ai_result?.verdict === 'commercial' || AD_PRESETS.includes(sub.ai_result?.suggested_preset))) { // autor dopisał coś do karty o reklamie
         updateSubmission(id, { ai_status: 'done', ai_error: null });
         aiBusy--;
         return;
@@ -309,6 +314,7 @@ async function runFollowups() {
     const senders = db.prepare(`SELECT sender_id, MAX(created_at) AS last FROM messages WHERE pending = 1 GROUP BY sender_id
       HAVING last < ?`).all(Date.now() - AI_DEBOUNCE_MS);
     for (const { sender_id: senderId } of senders) {
+      await refreshAdTalk(senderId);
       const msgs = db.prepare('SELECT * FROM messages WHERE sender_id = ? AND pending = 1 ORDER BY created_at').all(senderId)
         .map((m) => ({ ...m, attachments: JSON.parse(m.attachments || '[]') }));
       if (!msgs.length) continue;

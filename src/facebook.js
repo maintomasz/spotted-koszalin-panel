@@ -21,11 +21,11 @@ export function verifySignature(rawBody, header) {
   return crypto.timingSafeEqual(Buffer.from(got), Buffer.from(expected));
 }
 
-async function graph(method, endpoint, { params = {}, body } = {}) {
+async function graph(method, endpoint, { params = {}, body, signal } = {}) {
   const url = new URL(`${GRAPH()}/${endpoint}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   url.searchParams.set('access_token', TOKEN());
-  const res = await fetch(url, { method, body });
+  const res = await fetch(url, { method, body, signal });
   const json = await res.json().catch(() => ({}));
   if (!res.ok || json.error) {
     const msg = json.error?.message || `HTTP ${res.status}`;
@@ -153,6 +153,16 @@ export async function getConversationInfo(psid) {
   const link = conv.link ? (conv.link.startsWith('http') ? conv.link : `https://www.facebook.com${conv.link}`) : null;
   const name = conv.participants?.data?.find((p) => String(p.id) === String(psid))?.name || null;
   return { link, name };
+}
+
+// Ostatnie wiadomości wysłane przez stronę do tej osoby (także ręcznie ze skrzynki Facebooka).
+export async function getPageReplies(psid) {
+  const r = await graph('GET', `${PAGE_ID()}/conversations`, {
+    params: { platform: 'messenger', user_id: psid, fields: 'messages.limit(20){message,from,created_time}' },
+    signal: AbortSignal.timeout(8000),
+  });
+  return (r.data?.[0]?.messages?.data || []).filter((m) => m.from && String(m.from.id) !== String(psid))
+    .map((m) => ({ text: m.message || '', at: Date.parse(m.created_time) || 0 }));
 }
 
 // Poprawia treść już opublikowanego posta na stronie.

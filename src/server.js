@@ -9,7 +9,7 @@ import { db, DATA_DIR, MEDIA_DIR, getSubmission, updateSubmission, parseRow, del
 import { getSettings, saveSettings, getPresets } from './settings.js';
 import { aiEnabled, AI_MODEL, AI_MODEL_FOLLOWUP } from './ai.js';
 import { fbEnabled, verifySignature, saveMedia, diagnose, editPost, deletePost, postUrlBase } from './facebook.js';
-import { listOpenThreads, getThread, upsertThread, sendAndLog, logMessage, deleteMessagesWhere } from './threads.js';
+import { refreshAdTalk, listOpenThreads, getThread, upsertThread, sendAndLog, logMessage, deleteMessagesWhere } from './threads.js';
 import { handleWebhook, addToInbox, createSubmission } from './inbox.js';
 import { nextSlot, reflowQueue, startWorkers, urgentSlot, reflowFrom, URGENT_CATEGORIES } from './scheduler.js';
 import { seedDemo } from './demo-seed.js';
@@ -816,7 +816,10 @@ app.get('/api/mailbox', (req, res) => res.json(searchMailbox(String(req.query.q 
 app.get('/api/mailbox/:psid', (req, res) => res.json(personDetail(String(req.params.psid))));
 app.post('/api/mailbox/:psid/facebook', async (req, res) => {
   try {
-    res.json(await refreshPersonFromFacebook(String(req.params.psid), !!req.body?.force));
+    const psid = String(req.params.psid);
+    const person = await refreshPersonFromFacebook(psid, !!req.body?.force);
+    // adTalk: true = na Facebooku trwa rozmowa o reklamie, null = nie udało się sprawdzić.
+    res.json({ ...person, adTalk: await refreshAdTalk(psid) });
   } catch (err) {
     res.status(502).json({ error: err.message });
   }

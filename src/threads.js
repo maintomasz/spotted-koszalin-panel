@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, MEDIA_DIR, getSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
-import { sendMessage, sendImage, fbEnabled } from './facebook.js';
+import { sendMessage, sendImage, fbEnabled, getPageReplies } from './facebook.js';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -48,13 +48,38 @@ export function canSkipThanks(senderId) {
   return !db.prepare("SELECT 1 FROM messages WHERE sender_id = ? AND direction = 'out' AND kind = 'reply' AND created_at > ? LIMIT 1").get(senderId, since);
 }
 
-// Czy ta osoba w ostatnich 48 h wysłała reklamę (tak uznało AI albo moderator)? Wtedy kolejnych wiadomości AI nie ocenia.
-// Jeśli moderator taki post jednak puścił, nie liczymy go jako reklamy.
+// Rozmowa o reklamie: dopóki trwa, wiadomości tej osoby nie ocenia AI, a automat nic jej nie odsyła – czeka na moderatora.
+//  • 7 dni od odpowiedzi moderatora o reklamie (szablon Reklama/Cennik, ręczna odpowiedź z panelu albo ze skrzynki Facebooka),
+//  • 7 dni od oznaczenia jako reklama,
+//  • 48 h od wiadomości, którą AI uznało za reklamę albo pytanie o reklamę (chyba że moderator ją opublikował).
+const AD_TALK_MS = 7 * DAY;
+const AD_WORDS = /reklam|cennik|komercyjn|sponsorowan|stories|faktur|\d\s*(zł|pln)(?![a-ząćęłńóśźż])/i;
+export const isAdReply = (text) => AD_WORDS.test(text || '');
 export function sentAdRecently(senderId, exceptId = 0) {
   if (!senderId) return false;
-  return !!db.prepare(`SELECT 1 FROM submissions WHERE sender_id = ? AND id != ? AND created_at > ?
-    AND (status = 'commercial' OR (json_extract(ai_result, '$.verdict') = 'commercial' AND status NOT IN ('queued','publishing','published','failed')))
-    LIMIT 1`).get(senderId, exceptId, Date.now() - 2 * DAY);
+  const now = Date.now();
+  if (db.prepare('SELECT 1 FROM ad_talks WHERE sender_id = ? AND at > ?').get(senderId, now - AD_TALK_MS)) return true;
+  const out = db.prepare("SELECT kind, text FROM messages WHERE sender_id = ? AND direction = 'out' AND created_at > ?").all(senderId, now - AD_TALK_MS);
+  if (out.some((m) => ['auto_commercial', 'preset_reklama', 'preset_cennik'].includes(m.kind) || (m.kind === 'reply' && isAdReply(m.text)))) return true;
+  return !!db.prepare(`SELECT 1 FROM submissions WHERE sender_id = ? AND id != ? AND (
+      (status = 'commercial' AND COALESCE(decided_at, created_at) > ?)
+      OR (created_at > ? AND status NOT IN ('queued','publishing','published','failed')
+        AND (json_extract(ai_result, '$.verdict') = 'commercial' OR json_extract(ai_result, '$.suggested_preset') IN ('reklama','cennik'))))
+    LIMIT 1`).get(senderId, exceptId, now - AD_TALK_MS, now - 2 * DAY);
+}
+
+// Moderator często odpisuje prosto ze skrzynki Facebooka i panel tego nie widzi – sprawdzamy więc rozmowę na Facebooku.
+export async function refreshAdTalk(senderId) {
+  if (!senderId || !fbEnabled()) return false;
+  try {
+    const sent = await getPageReplies(senderId);
+    const at = Math.max(0, ...sent.filter((m) => isAdReply(m.text)).map((m) => m.at));
+    if (at) db.prepare('INSERT INTO ad_talks (sender_id, at) VALUES (?, ?) ON CONFLICT(sender_id) DO UPDATE SET at = MAX(at, excluded.at)').run(senderId, at);
+    return at > Date.now() - AD_TALK_MS;
+  } catch (err) {
+    console.warn('[Reklama] nie sprawdzono rozmowy na Facebooku:', err.message);
+    return null;
+  }
 }
 
 // Zgłoszenie tej osoby, które jeszcze czeka na decyzję (ostatnie 24 h).
@@ -115,5 +140,6 @@ export function deleteEverythingAbout(senderId) {
   deleteMessagesWhere('sender_id = ?', senderId);
   db.prepare('DELETE FROM threads WHERE sender_id = ?').run(senderId);
   db.prepare('DELETE FROM people WHERE sender_id = ?').run(senderId);
+  db.prepare('DELETE FROM ad_talks WHERE sender_id = ?').run(senderId);
   return n;
 }

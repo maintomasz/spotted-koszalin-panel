@@ -55,6 +55,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_msg_sender ON messages(sender_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_msg_pending ON messages(pending);
 
+  -- Kiedy moderator ostatnio pisał z tą osobą o reklamie na Facebooku (poza panelem).
+  CREATE TABLE IF NOT EXISTS ad_talks (sender_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+
   -- Wątek (rozmowa) z osobą: otwarty = czeka na odpowiedź admina, zamknięty = załatwione.
   CREATE TABLE IF NOT EXISTS threads (
     sender_id TEXT PRIMARY KEY,

@@ -7,7 +7,7 @@
 import { db, insertSubmission, getSubmission, updateSubmission, markMidProcessed } from './db.js';
 import { downloadImage, downloadVideo, getUserName } from './facebook.js';
 import { isPlainThanks } from './ai.js';
-import { logMessage, getThread, upsertThread, recentDecision, waitingSubmission, canSkipThanks, sendAndLog, deleteEverythingAbout } from './threads.js';
+import { logMessage, getThread, upsertThread, recentDecision, waitingSubmission, canSkipThanks, refreshAdTalk, sendAndLog, deleteEverythingAbout } from './threads.js';
 import { reflowQueue } from './scheduler.js';
 import { getSettings } from './settings.js';
 import { refreshPersonFromFacebook } from './mailbox.js';
@@ -78,6 +78,8 @@ async function handleMessagingEvent(ev) {
     }
   }
   if (!text && attachments.length === 0) return;
+  // „ok” po ofercie wysłanej ze skrzynki Facebooka też ma trafić do moderatora.
+  if (text && isPlainThanks(text)) await refreshAdTalk(psid);
   routeIncoming({ psid, text, attachments, hasVideo, ts: ev.timestamp || Date.now() });
   // W tle: imię i link do rozmowy na Facebooku (do zakładki „Skrzynka”).
   refreshPersonFromFacebook(psid).catch(() => {});

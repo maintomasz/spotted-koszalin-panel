@@ -238,7 +238,7 @@ function fillCard(c, s) {
     ${s.ai_status === 'error' ? `<div class="error-text">${esc(s.ai_error)}</div>` : ''}
     ${issues.length ? `<div class="chips">${issues.map((i) =>
       `<span class="chip sev-${esc(i.severity)}" title="${esc(i.description)}">${esc(ISSUE[i.type] || i.type)}</span>`).join('')}</div>` : ''}
-    ${afterAd ? '<div class="notice ad-notice">Ta osoba w ostatnich 48 godzinach wysłała reklamę. AI nie oceniało tej wiadomości – przeczytaj ją sam.</div>' : ''}
+    ${afterAd ? '<div class="notice ad-notice">Z tą osobą trwa rozmowa o reklamie. AI nie oceniało tej wiadomości i automat nic nie wysłał – odpisz sam.</div>' : ''}
     ${String(s.flags || '').includes('author_edit') ? '<div class="notice">⚠️ Autor dopisał coś, gdy post czekał w kolejce – publikacja wstrzymana. Sprawdź tekst i zatwierdź ponownie.</div>' : ''}
     ${videoBlock(s)}
     ${otherAtt.length ? `<div class="notice info">Inne załączniki (${otherAtt.map((a) => esc(a.type)).join(', ')}) – sprawdź w skrzynce FB.</div>` : ''}
