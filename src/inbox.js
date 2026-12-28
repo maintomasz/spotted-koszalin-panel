@@ -27,6 +27,9 @@ async function handleDeleteRequest(psid) {
 }
 
 const MERGE_WINDOW_MS = 10 * 60 * 1000;
+// Same zdjęcia / wideo (najwyżej z krótkim dopiskiem) dosłane po treści – tyle czasu należą jeszcze do tamtego posta.
+const LATE_PHOTO_MS = 60 * 60 * 1000;
+const AUTO_REJECT_FLAGS = ['auto_grupa', 'auto_leki'];
 
 export async function handleWebhook(body) {
   if (body.object !== 'page') return;
@@ -105,6 +108,23 @@ export function routeIncoming({ psid, text, attachments, hasVideo, ts }) {
     mergeInto(open.id, { text, attachments: realAtts, hasVideo, ts });
     logMessage({ senderId: psid, submissionId: open.id, direction: 'in', text, attachments, ts });
     return { route: 'merged', submissionId: open.id };
+  }
+
+  // 1a) Zdjęcia dosłane później: do treści, która jeszcze czeka, albo do takiej, którą automat zdążył już odrzucić (karta wraca do decyzji).
+  const media = realAtts.some((a) => ['image', 'video', 'image_error'].includes(a.type));
+  if (media && (text || '').length <= 40) {
+    const prev = db.prepare('SELECT * FROM submissions WHERE sender_id = ? ORDER BY id DESC LIMIT 1').get(psid);
+    const flags = String(prev?.flags || '').split(',').filter(Boolean);
+    const byAuto = prev?.status === 'rejected' && flags.some((f) => AUTO_REJECT_FLAGS.includes(f));
+    if (prev?.original_text && prev.last_user_message_at > now - LATE_PHOTO_MS && (prev.status === 'new' || byAuto)) {
+      mergeInto(prev.id, { text, attachments: realAtts, hasVideo, ts });
+      if (byAuto) {
+        const stopped = flags.map((f) => (AUTO_REJECT_FLAGS.includes(f) ? `${f}_stopped` : f));
+        updateSubmission(prev.id, { status: 'new', decided_at: null, flags: [...stopped, 'po_automacie'].join(',') });
+      }
+      logMessage({ senderId: psid, submissionId: prev.id, direction: 'in', text, attachments, ts });
+      return { route: byAuto ? 'reopened' : 'merged', submissionId: prev.id };
+    }
   }
 
   // 2) Autor dopisał coś, gdy post czeka w kolejce → wstrzymujemy publikację.

@@ -7,8 +7,9 @@ import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission,
 import { createSubmission } from './inbox.js';
 
 const MIN = 60 * 1000;
-// Ludzie często wysyłają tekst i zdjęcia w kilku osobnych wiadomościach – czekamy chwilę, aż skończą.
-const AI_DEBOUNCE_MS = Number(process.env.AI_DEBOUNCE_SECONDS || 20) * 1000;
+// Ludzie często wysyłają najpierw tekst, a zdjęcia po chwili (zmierzone: nawet po 100 s) – AI i automat czekają 2 minuty ciszy.
+const AI_DEBOUNCE_MS = Number(process.env.AI_DEBOUNCE_SECONDS || 120) * 1000;
+export const AI_WAIT_SECONDS = AI_DEBOUNCE_MS / 1000;
 
 // Odstęp między postami (bez ciszy nocnej – posty wychodzą o każdej porze).
 const intervalMs = (settings) => Math.max(1, Number(settings.interval_minutes) || 5) * MIN;
@@ -99,6 +100,11 @@ export async function maybeAutoRedirect(id, result) {
   const preset = getPresets(settings).find((p) => p.id === rule.preset);
   if (!preset?.text?.trim()) return false;
   const replyStatus = await sendAndLog(sub.sender_id, preset.text.trim(), { kind: `preset_${rule.preset}`, submissionId: id });
+  const fresh = getSubmission(id);
+  if (fresh.status !== 'new' || fresh.updated_at !== sub.updated_at) { // autor dosłał coś w trakcie wysyłania → karta zostaje dla moderatora
+    updateSubmission(id, { reply_sent: replyStatus, flags: [...String(fresh.flags || '').split(',').filter(Boolean), `${rule.flag}_stopped`, 'po_automacie'].join(',') });
+    return true;
+  }
   updateSubmission(id, {
     status: 'rejected', decided_at: Date.now(), reply_sent: replyStatus,
     flags: [...String(sub.flags || '').split(',').filter(Boolean), rule.flag].join(','),

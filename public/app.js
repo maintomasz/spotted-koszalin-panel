@@ -240,6 +240,7 @@ function fillCard(c, s) {
       `<span class="chip sev-${esc(i.severity)}" title="${esc(i.description)}">${esc(ISSUE[i.type] || i.type)}</span>`).join('')}</div>` : ''}
     ${afterAd ? '<div class="notice ad-notice">Z tą osobą trwa rozmowa o reklamie. AI nie oceniało tej wiadomości i automat nic nie wysłał – odpisz sam.</div>' : ''}
     ${String(s.flags || '').includes('author_edit') ? '<div class="notice">⚠️ Autor dopisał coś, gdy post czekał w kolejce – publikacja wstrzymana. Sprawdź tekst i zatwierdź ponownie.</div>' : ''}
+    ${String(s.flags || '').split(',').includes('po_automacie') ? '<div class="notice">⚠️ Autor dosłał coś, gdy automat zdążył już odpisać na samą treść (szablon do grupy albo o lekach). Tu masz całość. Jeśli ma tak zostać, kliknij „Zamknij” – nie dostanie drugiej wiadomości.</div>' : ''}
     ${videoBlock(s)}
     ${otherAtt.length ? `<div class="notice info">Inne załączniki (${otherAtt.map((a) => esc(a.type)).join(', ')}) – sprawdź w skrzynce FB.</div>` : ''}
     ${images.length ? `<div class="thumbs-row">${images.map((img, i) => {
