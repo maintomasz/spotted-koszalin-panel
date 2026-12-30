@@ -3,9 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db, MEDIA_DIR, getSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
 import { noteErased } from './guard.js';
+import { getPresets, JOB_PRESETS } from './settings.js';
 import { sendMessage, sendImage, fbEnabled, getPageReplies } from './facebook.js';
 
 const DAY = 24 * 3600 * 1000;
+const JOB_PRESET_IDS = JOB_PRESETS.map((p) => p.id);
 
 export function logMessage({ senderId, submissionId = null, direction, kind = 'user', text = '', attachments = [], pending = 0, ts = Date.now() }) {
   const r = db.prepare(`INSERT INTO messages (sender_id, submission_id, direction, kind, text, attachments, pending, created_at)
@@ -55,8 +57,19 @@ export function canSkipThanks(senderId) {
 //  • 48 h od oznaczenia jako reklama,
 //  • 48 h od wiadomości, którą AI uznało za reklamę albo pytanie o reklamę (chyba że moderator ją opublikował).
 const AD_TALK_MS = 2 * DAY;
-const AD_WORDS = /reklam|cennik|komercyjn|sponsorowan|stories|faktur|\d\s*(zł|pln)(?![a-ząćęłńóśźż])/i;
-export const isAdReply = (text) => AD_WORDS.test(text || '');
+const AD_WORDS = /reklam|cennik|komercyjn|sponsorowan|stories|faktur/i;
+const PRICE = /\d\s*(zł|pln)(?![a-ząćęłńóśźż])/i;
+// Sama kwota w wiadomości o pracy („podaj stawkę, np. 30 zł”) to nie rozmowa o reklamie.
+export const isAdReply = (text) => AD_WORDS.test(text || '') || (PRICE.test(text || '') && !/stawk|prac[aęyo]/i.test(text));
+
+// Czy w ostatnich 7 dniach poprosiliśmy tę osobę o uzupełnienie ogłoszenia o pracę (przyciskiem, automatem albo wklejonym szablonem).
+export const JOB_ASK_MS = 7 * DAY;
+export function jobAskedRecently(senderId) {
+  if (!senderId) return false;
+  const starts = getPresets().filter((p) => JOB_PRESET_IDS.includes(p.id)).map((p) => p.text.trim().slice(0, 40));
+  return db.prepare("SELECT kind, text FROM messages WHERE sender_id = ? AND direction = 'out' AND created_at > ?").all(senderId, Date.now() - JOB_ASK_MS)
+    .some((m) => JOB_PRESET_IDS.includes(m.kind.replace('preset_', '')) || starts.some((x) => x && m.text.startsWith(x)));
+}
 export function sentAdRecently(senderId, exceptId = 0) {
   if (!senderId) return false;
   const now = Date.now();

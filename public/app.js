@@ -21,6 +21,8 @@ const presetById = (id) => presetList().find((p) => p.id === id);
 const PRESET_ACTION_BTN = { reject: '⛔ Wyślij i odrzuć', commercial: '💰 Wyślij i oznacz jako reklama', conversation: '💬 Wyślij i przenieś do rozmów' };
 const PRESET_ACTION_DONE = { reject: 'odrzucono', commercial: 'oznaczono jako reklama', conversation: 'przeniesiono do rozmów' };
 const PRESET_ACTION_LABEL = { reject: 'Odrzuć', commercial: 'Oznacz jako reklama', conversation: 'Przenieś do rozmów' };
+// Szablony o pracy tylko proszą o uzupełnienie – to nie jest odmowa.
+const isJobPreset = (p) => p.id === 'praca' || p.id === 'szukam_pracy';
 function quickReplies(suggested, act) {
   const list = presetList();
   if (!list.length) return '';
@@ -33,7 +35,7 @@ function quickReplies(suggested, act) {
 }
 const inboxUrl = () => `https://business.facebook.com/latest/inbox/all/${status.pageId ? `?asset_id=${encodeURIComponent(status.pageId)}` : ''}`;
 const CATEGORY = {
-  pytanie_polecenie: 'pytanie / polecenie', pomoc_dorazna: '🆘 pilna pomoc', szukanie_towarzystwa: 'szukanie towarzystwa', zgubione_znalezione: 'zgubione / znalezione', zwierzeta: 'zwierzęta', leki: '💊 leki',
+  pytanie_polecenie: 'pytanie / polecenie', pomoc_dorazna: '🆘 pilna pomoc', szukanie_towarzystwa: 'szukanie towarzystwa', oferta_pracy: '💼 daje pracę', szukam_pracy: '💼 szuka pracy', zgubione_znalezione: 'zgubione / znalezione', zwierzeta: 'zwierzęta', leki: '💊 leki',
   ostrzezenie: 'ostrzeżenie', spotted: 'spotted', podziekowanie: 'podziękowanie', skarga_problem: 'skarga / problem',
   wydarzenie: 'wydarzenie', komercyjne: 'komercyjne', inne: 'inne',
 };
@@ -244,7 +246,7 @@ function fillCard(c, s) {
       `<span class="chip sev-${esc(i.severity)}" title="${esc(i.description)}">${esc(ISSUE[i.type] || i.type)}</span>`).join('')}</div>` : ''}
     ${afterAd ? '<div class="notice ad-notice">Z tą osobą trwa rozmowa o reklamie. AI nie oceniało tej wiadomości i automat nic nie wysłał – odpisz sam.</div>' : ''}
     ${String(s.flags || '').includes('author_edit') ? '<div class="notice">⚠️ Autor dopisał coś, gdy post czekał w kolejce – publikacja wstrzymana. Sprawdź tekst i zatwierdź ponownie.</div>' : ''}
-    ${String(s.flags || '').split(',').includes('po_automacie') ? '<div class="notice">⚠️ Autor dosłał coś, gdy automat zdążył już odpisać na samą treść (szablon do grupy albo o lekach). Tu masz całość. Jeśli ma tak zostać, kliknij „Zamknij” – nie dostanie drugiej wiadomości.</div>' : ''}
+    ${String(s.flags || '').split(',').includes('po_automacie') ? '<div class="notice">⚠️ Autor dosłał coś, gdy automat zdążył już odpisać na samą treść (szablon do grupy, o lekach albo o pracy). Tu masz całość. Jeśli ma tak zostać, kliknij „Zamknij” – nie dostanie drugiej wiadomości.</div>' : ''}
     ${videoBlock(s)}
     ${otherAtt.length ? `<div class="notice info">Inne załączniki (${otherAtt.map((a) => esc(a.type)).join(', ')}) – sprawdź w skrzynce FB.</div>` : ''}
     ${images.length ? `<div class="thumbs-row">${images.map((img, i) => {
@@ -400,7 +402,7 @@ function fillCard(c, s) {
           Wyślij na Messengerze${canReply ? '' : ' (to nie jest wiadomość z FB)'}</label>
         <textarea class="msg">${esc(p.text)}</textarea>
         <div class="row">
-          <button class="btn ${p.action === 'commercial' ? 'money' : p.action === 'reject' ? 'danger' : 'primary'} grow" data-act="preset-go" data-preset="${esc(p.id)}">${PRESET_ACTION_BTN[p.action] || 'Wyślij'}</button>
+          <button class="btn ${isJobPreset(p) ? 'primary' : p.action === 'commercial' ? 'money' : p.action === 'reject' ? 'danger' : 'primary'} grow" data-act="preset-go" data-preset="${esc(p.id)}">${isJobPreset(p) ? '💼 Wyślij prośbę o uzupełnienie' : PRESET_ACTION_BTN[p.action] || 'Wyślij'}</button>
           <button class="btn" data-act="cancel">Anuluj</button>
         </div></div>`;
       const m = $('.msg', slot);
@@ -416,7 +418,7 @@ function fillCard(c, s) {
       const p = presetById(a.dataset.preset);
       const send = $('.send', slot).checked;
       return decide(a, 'preset', { presetId: p.id, text: $('.msg', slot).value, send },
-        (r) => `📋 ${p.name}: ${PRESET_ACTION_DONE[r.action] || 'gotowe'}${r.reply === 'wysłano' ? ' · wysłano wiadomość' : ''}`);
+        (r) => `📋 ${p.name}: ${isJobPreset(p) ? 'czekamy na uzupełnione ogłoszenie' : PRESET_ACTION_DONE[r.action] || 'gotowe'}${r.reply === 'wysłano' ? ' · wysłano wiadomość' : ''}`);
     }
     if (act === 'reject-quick') {
       const st = settingsCache || (settingsCache = await api('/api/settings'));
@@ -1014,7 +1016,7 @@ function renderPosts(lists) {
     body = `<div class="card auto-head">
         <label class="switch-row"><input type="checkbox" id="autoToggle" ${autoOn ? 'checked' : ''}>
           <span><b>${autoOn ? '🟢 Automat WŁĄCZONY' : '🔴 Automat WYŁĄCZONY'}</b></span></label>
-        <details class="stat"><summary>Co robi automat?</summary>AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Osobom szukającym pracy i ogłoszeniom „kupię / sprzedam / oddam” samo odpisuje szablonem „Do grupy”, a prośby o leki odrzuca szablonem „Leki” (jeśli masz go w Ustawieniach). Gdy wyślesz komuś „Reklama”, a ta osoba odpisze krótko „tak” albo poprosi o cennik, automat sam wyśle szablon „Cennik”; innych jej wiadomości nie ocenia przez 48 godzin. Każdy post do publikacji czeka w kolejce min. 15 min – możesz go wstrzymać albo usunąć już po publikacji.</details></div>`
+        <details class="stat"><summary>Co robi automat?</summary>AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Ogłoszeniom „kupię / sprzedam / oddam” samo odpisuje szablonem „Do grupy”. Gdy ktoś daje pracę albo jej szuka, a brakuje stawki, godzin, miejsca lub kontaktu, prosi o uzupełnienie szablonem „Dam pracę” lub „Szukam pracy” (raz, odpowiedź autora trafia do Ciebie), a prośby o leki odrzuca szablonem „Leki” (jeśli masz go w Ustawieniach). Gdy wyślesz komuś „Reklama”, a ta osoba odpisze krótko „tak” albo poprosi o cennik, automat sam wyśle szablon „Cennik”; innych jej wiadomości nie ocenia przez 48 godzin. Każdy post do publikacji czeka w kolejce min. 15 min – możesz go wstrzymać albo usunąć już po publikacji.</details></div>`
       + section(...{
         closed: ['closed', '⛔ ODRZUCONE – nie poszły na stronę', items, 'Brak odrzuconych.'],
         rejected_auto: ['closed', '🤖 ODRZUCIŁ AUTOMAT', items, 'Automat jeszcze nic nie odrzucił.'],
@@ -1085,7 +1087,7 @@ function listCard(s) {
   const has = (f) => flags.includes(f);
   const st = s.status;
   const text = ['queued', 'publishing', 'published', 'failed'].includes(st) || has('deleted') ? (s.final_text || s.original_text) : s.original_text;
-  const byAuto = has('auto') || has('auto_grupa') || has('auto_leki') || has('auto_cennik');
+  const byAuto = has('auto') || has('auto_grupa') || has('auto_leki') || has('auto_praca') || has('auto_cennik');
   const RESTORE = '<button class="btn" data-act="restore">↩︎ Przywróć do decyzji</button>';
   let what, when = s.decided_at, extra = '', actions = RESTORE;
   if (st === 'queued' || st === 'publishing') {
@@ -1103,6 +1105,7 @@ function listCard(s) {
     what = '↩︎ Czeka w „Do decyzji”'; when = null; actions = '';
   } else if (has('deleted')) what = '🗑 Usunięty z Facebooka';
   else if (has('auto_leki')) what = '💊 Odrzucony – leki';
+  else if (has('auto_praca')) what = '💼 Praca – prośba o uzupełnienie';
   else if (has('auto_cennik')) what = '💰 Wysłany cennik';
   else if (has('auto_grupa')) what = '👥 Odesłany na grupę';
   else what = { rejected: '⛔ Odrzucony', handled: '✔️ Obsłużony ręcznie', commercial: '💰 Uznany za reklamę', conversation: '💬 Potraktowany jako rozmowa' }[st] || st;

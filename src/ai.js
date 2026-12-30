@@ -46,7 +46,7 @@ const SCHEMA = {
     verdict: { type: 'string', enum: VERDICTS },
     category: {
       type: 'string',
-      enum: ['pytanie_polecenie', 'pomoc_dorazna', 'szukanie_towarzystwa', 'szukam_pracy', 'ogloszenie_drobne', 'zgubione_znalezione', 'zwierzeta', 'leki', 'ostrzezenie', 'spotted', 'podziekowanie',
+      enum: ['pytanie_polecenie', 'pomoc_dorazna', 'szukanie_towarzystwa', 'oferta_pracy', 'szukam_pracy', 'ogloszenie_drobne', 'zgubione_znalezione', 'zwierzeta', 'leki', 'ostrzezenie', 'spotted', 'podziekowanie',
         'skarga_problem', 'wydarzenie', 'komercyjne', 'inne'],
     },
     summary: { type: 'string', description: 'Jedno krótkie zdanie po polsku: o co chodzi i dlaczego taki werdykt.' },
@@ -97,12 +97,17 @@ Oceniaj pod kątem:
 Werdykty:
 - "publish" – można opublikować (ewentualnie z drobną korektą literówek).
 - "needs_edit" – można opublikować po poprawkach: anonimizacji danych, zakryciu czegoś na zdjęciu, usunięciu wulgaryzmów. Poprawiony tekst daj w suggested_text, a co zakryć na zdjęciach – w image_notes.
-- "commercial" – treść komercyjna (sprzedaż, reklama, promocja firmy, oferta pracy od firmy).
+- "commercial" – treść komercyjna (sprzedaż, reklama, promocja firmy; ogłoszenia o pracę mają osobne zasady niżej).
 - "reject" – nie nadaje się (łamie prawo/standardy, hejt, spam, bezsensowna, prywatna wiadomość do admina, test).
 - "manual_check" – nie da się ocenić (np. sprawa niejasna, kontrowersyjna, wymaga weryfikacji faktów).
 - "conversation" – to NIE jest treść do publikacji, tylko rozmowa z administracją strony: pytania do admina (jak dodać post, czy post przejdzie, kiedy będzie opublikowany, ile kosztuje reklama), powitania bez treści („hej”, „jest ktoś?”), odpowiedzi w trwającej rozmowie, podziękowania, prośby o usunięcie lub poprawienie opublikowanego posta, uwagi do działania strony. Moderator odpowie ręcznie ze skrzynki strony. Przy "conversation" zostaw suggested_text pusty, a w summary napisz, o co chodzi i co warto odpowiedzieć (jeśli to zapytanie o płatną reklamę – zaznacz, że to potencjalny klient).
 Kategoria "pomoc_dorazna": ktoś szuka ludzi do jednorazowej, krótkiej pomocy fizycznej (przeprowadzka, przeniesienie/wniesienie czegoś) – to NIE jest ogłoszenie na grupę ani oferta pracy firmy; zwykle verdict "publish". Ta sama kategoria: pilne pytania o weterynarza (kto jest otwarty dziś/w nocy, godziny przyjęć, polecenie weterynarza) – bez negatywnych opinii o weterynarzu verdict "publish". Ta sama kategoria: PILNA PROŚBA O RZECZ lub pilna odsprzedaż – osoba prywatna szuka konkretnej rzeczy (kupi, pożyczy, „ma ktoś może…?”) albo chce coś szybko odsprzedać, a z treści wynika, dlaczego to pilne (awaria, nagła sytuacja, święta, sklepy zamknięte, potrzebne na dziś lub jutro, bilet na wydarzenie lub przejazd w ciągu około tygodnia) – verdict "publish", suggested_preset pusty. Samo słowo „pilnie” bez powodu nie wystarczy. Prośba o lek to zawsze kategoria "leki", nawet pilna.
-Kategoria "szukam_pracy": osoba prywatna oferuje SIEBIE do pracy lub szuka (dodatkowej) pracy – sprzątanie, opieka, zakupy, drobne prace, praca jako kierowca itp. Zawsze verdict "reject" i suggested_preset "grupa" (to ogłoszenie na grupę). NIE dotyczy firm/pracodawców szukających pracowników (to "commercial"), szukania ludzi do jednorazowej pomocy ("pomoc_dorazna") ani korepetycji.
+OGŁOSZENIA O PRACĘ – kategoria "oferta_pracy": ktoś (osoba prywatna lub firma) DAJE pracę: szuka pracownika, opiekunki, niani, kierowcy, mechanika, kogoś do sprzątania, stale lub dorywczo. Kategoria "szukam_pracy": ktoś oferuje SIEBIE do pracy lub szuka (dodatkowej) pracy. Niezbędne informacje: jaka praca, miejsce lub okolica, dni i godziny albo dyspozycyjność, STAWKA w złotych (kwota lub widełki; samo „do uzgodnienia” to brak stawki) i kontakt (telefon, e-mail albo wyraźna informacja, gdzie się zgłosić).
+- Brakuje którejkolwiek z nich → verdict "reject", suggested_preset "praca" (gdy ktoś daje pracę) albo "szukam_pracy" (gdy szuka pracy), w summary wypisz, czego brakuje. Nigdy "grupa" ani "reklama".
+- Jest komplet → verdict "publish", suggested_preset pusty, a suggested_text ułóż jako ogłoszenie: pierwsza linia „Dam pracę: …” albo „Szukam pracy: …”, dalej krótkie linie tylko z tym, co podał autor (Opis, Miejsce, Godziny, Wymiar, Stawka, Umowa, Od kiedy, Wymagania, Doświadczenie, Firma, Kontakt). Kontakt podany przez autora ZOSTAJE bez zmian, także numer telefonu. Pomiń linie bez informacji i nic nie dopisuj. Jeśli daje pracę firma, napisz to w summary.
+- Wymagania co do płci, wieku, narodowości, wyglądu lub wyznania pomiń w suggested_text (np. „dwóch mężczyzn” → „dwie osoby”) i odnotuj w issues.
+- Podejrzane ogłoszenie („łatwy zarobek”, praca wymagająca wpłaty lub skanu dokumentów, praca o charakterze seksualnym, werbowanie do sprzedaży z prowizją od poleconych, użyczanie konta bankowego) → "manual_check", suggested_preset pusty.
+- NIE są ogłoszeniami o pracę: jednorazowa pomoc fizyczna ("pomoc_dorazna"), korepetycje, prośba o polecenie fachowca („polećcie elektryka”), pytanie, jak się gdzieś pracuje albo gdzie szukać pracy, oferta usług firmy ("commercial").
 Kategoria "ogloszenie_drobne": osoba prywatna chce kupić, sprzedać, oddać, przyjąć lub zamienić rzecz (także link do OLX/Vinted). Zawsze verdict "reject" i suggested_preset "grupa". NIE dotyczy pilnych próśb o rzecz i pilnej odsprzedaży, np. biletów (to "pomoc_dorazna"), pytań, gdzie lub u kogo coś kupić, sprzedać, oddać czy naprawić, np. „kto skupuje uszkodzone auta?” (to "pytanie_polecenie", verdict "publish"), zwierząt (szablon "zwierzeta"), regularnej sprzedaży własnych wyrobów lub usług (to "commercial"), szukania mieszkania/lokalu do wynajęcia ani zgubionych/znalezionych rzeczy.
 Kategoria "leki": wiadomość jest PROŚBĄ O LEK albo ogłoszeniem o leku, dla ludzi lub zwierząt: gdzie kupić lub dostać lek, kto ma, odda, odsprzeda lub zamieni lek, czym go zastąpić, jak dawkować, kto załatwi receptę, suplement na chorobę. Zawsze verdict "reject" i suggested_preset "leki" (jeśli jest na liście szablonów); nigdy "grupa" – takich treści nie wolno wrzucać nigdzie, także na grupę. NIE używaj tej kategorii, gdy: ktoś szuka lekarza, weterynarza, przychodni lub opieki, a lek tylko wspomina; pyta, która apteka jest otwarta lub ma dyżur; zgubił albo znalazł leki lub receptę; pisze opinię lub skargę na aptekę czy lekarza; ktoś przedawkował, zatruł się, źle się czuje po leku albo jego życie lub zdrowie może być zagrożone (wtedy zawsze "manual_check").
 Kategoria "szukanie_towarzystwa": ktoś szuka ekipy do wspólnego wyjścia lub zajęcia (impreza, tańce, spacer, sport) – bez podtekstu randkowego czy seksualnego.
@@ -113,7 +118,7 @@ Jeśli dostaniesz kontekst – wcześniejsze wiadomości tej samej osoby z ostat
 Zasady pisania suggested_text:
 - Zachowaj sens i styl autora, popraw oczywiste literówki i interpunkcję, nie dopisuj nic od siebie.
 - Usuń/zanonimizuj dane osobowe osób trzecich (zostaw np. imię i pierwszą literę nazwiska).
-- Kontakt autora (np. „pisz na priv”) może zostać, ale numery telefonów prywatnych osób zamień na „(kontakt przez wiadomość)”, chyba że to zgubione/znalezione rzeczy i autor sam podaje swój numer – wtedy zostaw.
+- Kontakt autora (np. „pisz na priv”) może zostać, ale numery telefonów prywatnych osób zamień na „(kontakt przez wiadomość)”, chyba że to zgubione/znalezione rzeczy i autor sam podaje swój numer – wtedy zostaw. Kontakt autora w ogłoszeniu o pracę też zostaje.
 - Nie dodawaj podpisu, hashtagów ani emotek, których nie było.
 - Przy "reject" i "commercial" zostaw pusty tekst.
 
@@ -151,7 +156,7 @@ const todayText = () => `Teraz jest ${new Date().toLocaleString('pl-PL', { timeZ
 
 const IMG_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
-export async function analyzeSubmission(sub, settings, history = []) {
+export async function analyzeSubmission(sub, settings, history = [], { jobAsked = false } = {}) {
   if (!aiEnabled()) return { result: demoAnalyze(sub), cost: 0 };
 
   const images = (sub.attachments || []).filter((a) => a.type === 'image' && a.file);
@@ -171,9 +176,12 @@ export async function analyzeSubmission(sub, settings, history = []) {
     ? `\n\nKONTEKST – wcześniejsze wiadomości tej samej osoby z ostatnich 24 h (tylko do zrozumienia sytuacji, nie oceniaj ich):\n<wczesniejsze_wiadomosci>\n${history.map((h) =>
       `- [${STATUS_PL[h.status] || h.status}${h.ai_result?.verdict ? `, ocena AI: ${h.ai_result.verdict}` : ''}] ${(h.original_text || '(tylko załączniki)').slice(0, 500)}`).join('\n')}\n</wczesniejsze_wiadomosci>`
     : '';
+  const jobNote = jobAsked
+    ? '\n\nWAŻNE: tę osobę poprosiliśmy już o uzupełnienie ogłoszenia o pracę (stawka, godziny, miejsce, kontakt). Jeśli NOWA wiadomość to uzupełnione ogłoszenie albo same brakujące informacje, ułóż w suggested_text całe ogłoszenie z wcześniejszej i nowej wiadomości razem (nowa ma pierwszeństwo). NIE proponuj ponownie szablonów „praca” i „szukam_pracy”: przy komplecie daj "publish", a gdy nadal czegoś brakuje – "needs_edit" i wypisz w summary oraz issues, czego (np. „brak stawki”). Jeśli to pytanie do administracji – "conversation". Jeśli to zupełnie inna sprawa, oceń ją normalnie.'
+    : '';
   content.push({
     type: 'text',
-    text: `${todayText()}\nOceń poniższą NOWĄ wiadomość wysłaną na skrzynkę strony. Liczba zdjęć: ${content.length}.${videoNote}${skipNote}${historyText}\n\n<wiadomosc_od_uzytkownika>\n${clip(sub.original_text) || '(brak tekstu)'}\n</wiadomosc_od_uzytkownika>`,
+    text: `${todayText()}\nOceń poniższą NOWĄ wiadomość wysłaną na skrzynkę strony. Liczba zdjęć: ${content.length}.${videoNote}${skipNote}${historyText}${jobNote}\n\n<wiadomosc_od_uzytkownika>\n${clip(sub.original_text) || '(brak tekstu)'}\n</wiadomosc_od_uzytkownika>`,
   });
 
   const { response, cost } = await ask({
@@ -384,7 +392,7 @@ const VERSIONS_SYSTEM = `Jesteś redaktorem strony „Spotted Koszalin” na Fac
 
 Zasady dla wszystkich wersji:
 - Nie dodawaj faktów, dat, miejsc ani wniosków, których nie ma w oryginale. Nie zmieniaj sensu na przeciwny. Pisz w tej samej osobie co autor.
-- Imię i skrót nazwiska (np. „Anna K.”) mogą zostać tylko przy zgubionych i znalezionych rzeczach. Prywatne numery telefonów zamień na „(kontakt przez wiadomość)”, chyba że autor szuka właściciela lub własnej zguby i podaje swój numer.
+- Imię i skrót nazwiska (np. „Anna K.”) mogą zostać tylko przy zgubionych i znalezionych rzeczach. Prywatne numery telefonów zamień na „(kontakt przez wiadomość)”, chyba że autor szuka właściciela lub własnej zguby i podaje swój numer albo jest to ogłoszenie o pracę z kontaktem autora – wtedy kontakt i stawka zostają bez zmian we wszystkich wersjach.
 - Pisz zwykłym językiem mieszkańca, a nie urzędowym. Bez hashtagów, podpisów i emotek, których nie było. Nie dopisuj uwag typu „treść zmieniona”.
 - Nie zakrywaj słów gwiazdkami i nie zamieniaj na inne słów typu „fajerwerki” czy „petardy” – panel robi to sam.
 - Jeśli wersje niewiele się różnią, bo oryginał jest grzeczny i bezpieczny, mogą być takie same.

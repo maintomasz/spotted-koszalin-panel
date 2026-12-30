@@ -5,7 +5,7 @@ import { censorWords } from './censor.js';
 import { versionsFor } from './versions.js';
 import { analyzeSubmission, classifyFollowup, isPlainThanks, wantsPriceList, autoPublishCheck } from './ai.js';
 import { fbEnabled, publishPost, getPermalink, getPageReplies, getUserName } from './facebook.js';
-import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, sentAdRecently, refreshAdTalk, isAdReply, deleteMessagesWhere } from './threads.js';
+import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, sentAdRecently, jobAskedRecently, JOB_ASK_MS, refreshAdTalk, isAdReply, deleteMessagesWhere } from './threads.js';
 import { createSubmission } from './inbox.js';
 import { syncSite } from './site.js';
 import { contactReason, autoBlockedAfterErase, takeAiRun, cleanupGuard } from './guard.js';
@@ -86,7 +86,9 @@ export function autoBlockReason(sub, result) {
 // Co automat odrzuca sam: kategoria od AI → który szablon wysyła. Oba muszą się zgadzać, inaczej decyduje moderator.
 // Leki: pełne odrzucenie bez odsyłania do grupy (takich treści nie wolno wrzucać nigdzie).
 const AUTO_REJECT = {
-  szukam_pracy: { preset: 'grupa', flag: 'auto_grupa', note: 'Szuka pracy – automatycznie odesłane na grupę' },
+  // Praca: prośba o uzupełnienie idzie raz; odpowiedź autora zawsze trafia już do moderatora.
+  oferta_pracy: { preset: 'praca', flag: 'auto_praca', note: 'Daje pracę – automat poprosił o uzupełnienie ogłoszenia', once: true },
+  szukam_pracy: { preset: 'szukam_pracy', flag: 'auto_praca', note: 'Szuka pracy – automat poprosił o uzupełnienie ogłoszenia', once: true },
   ogloszenie_drobne: { preset: 'grupa', flag: 'auto_grupa', note: 'Ogłoszenie drobne (kupię/sprzedam/oddam) – automatycznie odesłane na grupę' },
   leki: { preset: 'leki', flag: 'auto_leki', note: 'Prośba o leki – automatycznie odrzucone' },
 };
@@ -100,6 +102,7 @@ export async function maybeAutoRedirect(id, result) {
   const sub = getSubmission(id);
   if (sub.source !== 'facebook' || !sub.sender_id || sub.status !== 'new') return false;
   if (sentAdRecently(sub.sender_id, id)) return false; // trwa rozmowa o reklamie – odpisuje moderator
+  if (rule.once && jobAskedRecently(sub.sender_id)) return false;
   if (String(sub.flags || '').includes('_stopped')) return false; // moderator przywrócił – nie odrzucamy drugi raz
   if (sub.has_video || (sub.attachments || []).length) return false;
   if (Date.now() - sub.last_user_message_at > 23 * 3600 * 1000) return false;
@@ -267,15 +270,17 @@ async function runAi() {
       try {
         if (!takeAiRun(sub.sender_id)) throw new Error('Ta osoba wyczerpała dzienny limit ocen AI – oceń ręcznie.');
         // Kontekst: wcześniejsze zgłoszenia tej osoby z 24 h – żeby AI rozpoznało ciąg dalszy rozmowy.
+        // Po prośbie o uzupełnienie ogłoszenia o pracę bierzemy 7 dni, żeby złożyć całość z obu wiadomości.
+        const jobAsked = jobAskedRecently(sub.sender_id);
         const history = sub.sender_id
           ? db.prepare(`SELECT * FROM submissions WHERE sender_id = ? AND id != ? AND created_at > ? ORDER BY created_at DESC LIMIT 5`)
-            .all(sub.sender_id, sub.id, Date.now() - 24 * 3600 * 1000).map(parseRow).reverse()
+            .all(sub.sender_id, sub.id, Date.now() - (jobAsked ? JOB_ASK_MS : 24 * 3600 * 1000)).map(parseRow).reverse()
           : [];
         // Kolejna wiadomość tej samej osoby: najpierw tani model. Rozmowa → karta zostaje w „Do decyzji” z jego oceną,
         // nowy post (albo błąd taniego modelu) → pełna ocena. Karta już raz oceniona (dopisana treść, „Oceń ponownie”) → od razu pełna ocena.
         // Przy włączonych „Inteligentnych rozmowach” to samo robi wcześniej runFollowups.
         let followupCost = 0;
-        if (history.length && !forced && !sub.ai_result && getSettings().smart_routing !== '1') {
+        if (history.length && !jobAsked && !forced && !sub.ai_result && getSettings().smart_routing !== '1') {
           const f = await classifyFollowup({ newText: sub.original_text, hasImages: false, decision: history.at(-1), settings: getSettings() })
             .catch((err) => { console.error(`[Dopisek] #${id}: ${err.message} – pełna ocena`); return null; });
           followupCost = f?.cost || 0;
@@ -293,7 +298,7 @@ async function runAi() {
             return;
           }
         }
-        const { result, cost: fullCost } = await analyzeSubmission(sub, getSettings(), history);
+        const { result, cost: fullCost } = await analyzeSubmission(sub, getSettings(), history, { jobAsked });
         const cost = fullCost + followupCost;
         // Słowa typu „fajerwerki”, „petardy” zakrywamy gwiazdkami – także w postach, które puszcza automat.
         if (result.suggested_text || result.verdict === 'publish' || result.verdict === 'needs_edit') {

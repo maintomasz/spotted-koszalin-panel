@@ -32,7 +32,7 @@ async function handleDeleteRequest(psid) {
 const MERGE_WINDOW_MS = 10 * 60 * 1000;
 // Same zdjęcia / wideo (najwyżej z krótkim dopiskiem) dosłane po treści – tyle czasu należą jeszcze do tamtego posta.
 const LATE_PHOTO_MS = 60 * 60 * 1000;
-const AUTO_REJECT_FLAGS = ['auto_grupa', 'auto_leki'];
+const AUTO_REJECT_FLAGS = ['auto_grupa', 'auto_leki', 'auto_praca'];
 
 // Limit plików od jednej osoby na dobę – ochrona przed zapchaniem dysku.
 const MAX_FILES_PER_DAY = 40;

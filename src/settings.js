@@ -4,8 +4,8 @@ import { db } from './db.js';
 export const DEFAULT_SETTINGS = {
   interval_minutes: '5',
   page_rules: `- Publikujemy lokalne sprawy Koszalina i okolic: pytania, prośby o polecenie, zgubione/znalezione, zwierzęta, ostrzeżenia, „spotted”, podziękowania, skargi na sprawy publiczne.
-- NIE publikujemy bezpłatnie: reklam firm i usług, promocji wydarzeń biletowanych, ofert pracy od firm, zbiórek bez wiarygodnego źródła.
-- Prywatne ogłoszenia drobne (sprzedam/kupię/oddam, mieszkania, praca dorywcza) odsyłamy na naszą grupę.
+- NIE publikujemy bezpłatnie: reklam firm i usług, promocji wydarzeń biletowanych, zbiórek bez wiarygodnego źródła.
+- Prywatne ogłoszenia drobne (sprzedam/kupię/oddam, mieszkania) odsyłamy na naszą grupę.
 - Prywatnych ogłoszeń o adopcji/oddaniu/sprzedaży zwierząt nie publikujemy (ryzyko blokady strony przez Facebooka).
 - NIE publikujemy pytań ani próśb o leki: zdobycie, zamienniki, dawkowanie, „kto ma / odsprzeda”, recepty, suplementy na choroby (ryzyko łamania standardów Facebooka i prawa farmaceutycznego).
 - NIE publikujemy pytań o adopcję zwierząt („szukam psa/kota do adopcji”, „kto odda”, „gdzie adoptować”) – tak samo jak ogłoszeń o oddaniu czy sprzedaży zwierząt.
@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
 - Szukanie lokalu do kupienia lub wynajęcia pod działalność (np. „szukam lokalu pod salon beauty, ok. 40–50 m²”, „szukam lokalu pod gabinet/warsztat/biuro”) – PUBLIKUJEMY normalnie na stronie (werdykt publish, kategoria pytanie_polecenie), NIE odsyłamy na grupę. To prośba mieszkańca o pomoc, a nie reklama. Warunek: działalność nie jest gorsząca ani zakazana (np. sex shop, agencja towarzyska, dopalacze, hazard, sklep z alkoholem nocą) i wpis nie jest ofertą biura nieruchomości ani reklamą firmy. Ogłoszenia „wynajmę/sprzedam swój lokal” to nadal ogłoszenie drobne na grupę.
 - Osoba prywatna SZUKAJĄCA mieszkania lub pokoju do wynajęcia na własne potrzeby (np. „szukam kawalerki do wynajęcia”, „szukam mieszkania 2-pokojowego od stycznia”, „para szuka mieszkania”) – PUBLIKUJEMY na stronie (werdykt publish, kategoria pytanie_polecenie), NIE odsyłamy na grupę; automat może to puścić sam. Warunek: brak podejrzanych lub złych treści (np. „tylko dla…” z dyskryminacją, podteksty seksualne, mieszkanie „na godziny”, prośby o przelew/zaliczkę, linki, ukryta reklama). NIE dotyczy: ofert „wynajmę/sprzedam mieszkanie” oraz pośredników i biur nieruchomości – to nadal grupa lub reklama.
 - Szukanie WSPÓŁLOKATORA lub współlokatorki do wspólnego wynajmu mieszkania (np. „czy znajdzie się pani, która chciałaby razem wynajmować mieszkanie z zamykanymi pokojami”, „szukam współlokatora do dwupokojowego”) – PUBLIKUJEMY na stronie (werdykt publish, kategoria pytanie_polecenie), automat może to puścić sam. Preferencja płci („pani”, „pan”), wzmianka o dzieciach, zwierzętach czy niepaleniu to zwykła informacja, NIE dyskryminacja. Nadal do ręcznej oceny: podteksty seksualne lub randkowe, „mieszkanie za usługi”, prośby o przelew/zaliczkę, dane kontaktowe, wykluczanie ze względu na narodowość, rasę lub religię.
-- Osoba prywatna SZUKAJĄCA PRACY – oferuje samą siebie do pracy (np. „szukam dodatkowej pracy po 15:00, chętnie posprzątam, zrobię zakupy”, „szukam pracy jako kierowca”, „podejmę się drobnych prac”) – to ogłoszenie na grupę: werdykt reject, kategoria szukam_pracy, suggested_preset „grupa”. Takie wiadomości automat sam odsyła na grupę. NIE dotyczy: firm i ofert pracy od pracodawcy (reklama), szukania ludzi do jednorazowej pomocy (pomoc_dorazna), korepetycji.
+- OGŁOSZENIA O PRACĘ (ktoś daje pracę albo jej szuka, osoba prywatna lub firma) PUBLIKUJEMY na stronie, ale dopiero gdy są kompletne. Kategorie: oferta_pracy (ktoś szuka pracownika, opiekunki, fachowca do stałej lub dorywczej pracy) i szukam_pracy (ktoś oferuje siebie do pracy). Niezbędne: jaka praca, miejsce, godziny lub dyspozycyjność, STAWKA w złotych (kwota lub widełki, samo „do uzgodnienia” nie wystarczy) i kontakt. Gdy czegoś z tego brakuje: werdykt reject i suggested_preset „praca” (daje pracę) albo „szukam_pracy” (szuka pracy) – automat sam wysyła prośbę o uzupełnienie. Gdy jest komplet: werdykt publish, decyduje moderator. NIE dotyczy: jednorazowej pomocy przy przeprowadzce lub przenoszeniu (pomoc_dorazna), korepetycji, próśb o polecenie fachowca („polećcie elektryka”) ani pytań, jak się gdzieś pracuje.
 - Prywatne ogłoszenie drobne osoby prywatnej: kupię / sprzedam / oddam / przyjmę / zamienię rzecz (np. „kupię konsolę Xbox do 2500 zł”, „kupię podnośnik”, „sprzedam sprzęt z domowej siłowni”, „ktoś chętny na rozpałkę”, „przyjmę stare książki”, „ma ktoś do oddania drapak dla kota”, link do OLX/Vinted) – to ogłoszenie na grupę: werdykt reject, kategoria ogloszenie_drobne, suggested_preset „grupa”. Takie wiadomości automat sam odsyła na grupę. NIE dotyczy: zwierząt (szablon „Zwierzęta”), regularnej sprzedaży własnych wyrobów lub usług (pierogi na zamówienie, smalec, drewno na sprzedaż, usługi – to reklama), szukania mieszkania lub lokalu (publikujemy), zgubionych/znalezionych rzeczy (publikujemy).
 - WYJĄTEK od zasady o ogłoszeniach drobnych – PILNA PROŚBA O RZECZ lub pilna odsprzedaż: osoba prywatna szuka konkretnej rzeczy (kupi, pożyczy, przyjmie, „ma ktoś może…?”, „odsprzeda ktoś?”) albo sama chce coś szybko odsprzedać, i z treści wynika, dlaczego to pilne: awaria lub nagła sytuacja, święta, sklepy zamknięte (niedziela, noc), rzecz potrzebna na dziś lub jutro, bilet na wydarzenie albo przejazd w ciągu około tygodnia (np. „czy ma ktoś przewód zapłonowy do Forda Focusa? Sklepy czynne od poniedziałku, a kuna przegryzła”, „bardzo pilne, czy ma ktoś odsprzedać kuchenkę elektryczną, znajomi zostali bez kuchenki na święta”, „odsprzedam dwa bilety na jutrzejszy koncert, nie mogę iść”, „kupię bilet na sobotni mecz”) – PUBLIKUJEMY na stronie (werdykt publish, kategoria pomoc_dorazna, suggested_preset pusty), NIE odsyłamy na grupę; automat może to puścić sam. Pozostałe zasady obowiązują bez zmian: leki zawsze odrzucamy, także pilne; bez zwierząt, alkoholu, papierosów, próśb o pieniądze i reklamy; bilety tylko od osoby prywatnej, pojedyncze, bez zarabiania na odsprzedaży i nie od organizatora. Nadal na grupę: zwykłe kupię/sprzedam/oddam bez powodu do pośpiechu, także z samym słowem „pilnie” („pilnie kupię Xboxa”, „pilnie sprzedam szafę”).
 - Pytanie, GDZIE lub U KOGO coś załatwić: gdzie kupić, gdzie sprzedać, kto skupuje, gdzie oddać, kto naprawia (np. „jest ktoś, kto skupuje auta niekompletne, bez kwita i uszkodzone? mam kilka i chciałbym się pozbyć”, „czy ktoś skupuje zepsute laptopy?”, „gdzie w Koszalinie kupię dobre szachy?”) – to pytanie o usługę lub miejsce, a nie ogłoszenie drobne: PUBLIKUJEMY na stronie (werdykt publish, kategoria pytanie_polecenie, suggested_preset pusty), NIE odsyłamy na grupę, także gdy autor wspomina, że ma coś do sprzedania lub oddania; automat może to puścić sam. Pozostałe zasady obowiązują bez zmian (leki, zwierzęta, rzeczy zakazane, kradzione, reklama). NIE dotyczy: ogłoszenia konkretnej rzeczy z ceną lub opisem („sprzedam Golfa, 5000 zł”), szukania rzeczy od osób prywatnych („kupię…”, „czy ma ktoś na sprzedaż / do oddania…”) – to grupa, chyba że pilne – ani firmy, która sama skupuje lub oferuje usługę (reklama).
@@ -55,7 +55,7 @@ export const ZG_RULE_ADD = `- Znalezione/zgubione karty płatnicze, dokumenty, p
 export const FIN_RULE_ADD = `- Prośby o polecenie doradcy kredytowego, kancelarii lub prawnika (np. sprawy WIBOR, frankowicze, kredyt hipoteczny, upadłość, spadek, rozwód) – PUBLIKUJEMY (werdykt publish, kategoria pytanie_polecenie). To zwykłe pytanie, nie temat kontrowersyjny. Warunek: grzecznie, bez oszczerstw i oskarżeń („bank mnie oszukał”, „złodzieje z banku X”) – takie idą do ręcznej oceny. Oferta kancelarii/doradcy to nadal reklama.`;
 
 export const LOK_RULE_ADD = `- Szukanie lokalu do kupienia lub wynajęcia pod działalność (np. „szukam lokalu pod salon beauty, ok. 40–50 m²”, „szukam lokalu pod gabinet/warsztat/biuro”) – PUBLIKUJEMY normalnie na stronie (werdykt publish, kategoria pytanie_polecenie), NIE odsyłamy na grupę. To prośba mieszkańca o pomoc, a nie reklama. Warunek: działalność nie jest gorsząca ani zakazana (np. sex shop, agencja towarzyska, dopalacze, hazard, sklep z alkoholem nocą) i wpis nie jest ofertą biura nieruchomości ani reklamą firmy. Ogłoszenia „wynajmę/sprzedam swój lokal” to nadal ogłoszenie drobne na grupę.`;
-export const PRACA_RULE_ADD = `- Osoba prywatna SZUKAJĄCA PRACY – oferuje samą siebie do pracy (np. „szukam dodatkowej pracy po 15:00, chętnie posprzątam, zrobię zakupy”, „szukam pracy jako kierowca”, „podejmę się drobnych prac”) – to ogłoszenie na grupę: werdykt reject, kategoria szukam_pracy, suggested_preset „grupa”. Takie wiadomości automat sam odsyła na grupę. NIE dotyczy: firm i ofert pracy od pracodawcy (reklama), szukania ludzi do jednorazowej pomocy (pomoc_dorazna), korepetycji.`;
+export const PRACA_RULE_ADD = `- OGŁOSZENIA O PRACĘ (ktoś daje pracę albo jej szuka, osoba prywatna lub firma) PUBLIKUJEMY na stronie, ale dopiero gdy są kompletne. Kategorie: oferta_pracy (ktoś szuka pracownika, opiekunki, fachowca do stałej lub dorywczej pracy) i szukam_pracy (ktoś oferuje siebie do pracy). Niezbędne: jaka praca, miejsce, godziny lub dyspozycyjność, STAWKA w złotych (kwota lub widełki, samo „do uzgodnienia” nie wystarczy) i kontakt. Gdy czegoś z tego brakuje: werdykt reject i suggested_preset „praca” (daje pracę) albo „szukam_pracy” (szuka pracy) – automat sam wysyła prośbę o uzupełnienie. Gdy jest komplet: werdykt publish, decyduje moderator. NIE dotyczy: jednorazowej pomocy przy przeprowadzce lub przenoszeniu (pomoc_dorazna), korepetycji, próśb o polecenie fachowca („polećcie elektryka”) ani pytań, jak się gdzieś pracuje.`;
 export const MIESZK_RULE_ADD = `- Osoba prywatna SZUKAJĄCA mieszkania lub pokoju do wynajęcia na własne potrzeby (np. „szukam kawalerki do wynajęcia”, „szukam mieszkania 2-pokojowego od stycznia”, „para szuka mieszkania”) – PUBLIKUJEMY na stronie (werdykt publish, kategoria pytanie_polecenie), NIE odsyłamy na grupę; automat może to puścić sam. Warunek: brak podejrzanych lub złych treści (np. „tylko dla…” z dyskryminacją, podteksty seksualne, mieszkanie „na godziny”, prośby o przelew/zaliczkę, linki, ukryta reklama). NIE dotyczy: ofert „wynajmę/sprzedam mieszkanie” oraz pośredników i biur nieruchomości – to nadal grupa lub reklama.`;
 export const DROBNE_RULE_ADD = `- Prywatne ogłoszenie drobne osoby prywatnej: kupię / sprzedam / oddam / przyjmę / zamienię rzecz (np. „kupię konsolę Xbox do 2500 zł”, „kupię podnośnik”, „sprzedam sprzęt z domowej siłowni”, „ktoś chętny na rozpałkę”, „przyjmę stare książki”, „ma ktoś do oddania drapak dla kota”, link do OLX/Vinted) – to ogłoszenie na grupę: werdykt reject, kategoria ogloszenie_drobne, suggested_preset „grupa”. Takie wiadomości automat sam odsyła na grupę. NIE dotyczy: zwierząt (szablon „Zwierzęta”), regularnej sprzedaży własnych wyrobów lub usług (pierogi na zamówienie, smalec, drewno na sprzedaż, usługi – to reklama), szukania mieszkania lub lokalu (publikujemy), zgubionych/znalezionych rzeczy (publikujemy).`;
 export const PILNE_RULE_ADD = `- WYJĄTEK od zasady o ogłoszeniach drobnych – PILNA PROŚBA O RZECZ lub pilna odsprzedaż: osoba prywatna szuka konkretnej rzeczy (kupi, pożyczy, przyjmie, „ma ktoś może…?”, „odsprzeda ktoś?”) albo sama chce coś szybko odsprzedać, i z treści wynika, dlaczego to pilne: awaria lub nagła sytuacja, święta, sklepy zamknięte (niedziela, noc), rzecz potrzebna na dziś lub jutro, bilet na wydarzenie albo przejazd w ciągu około tygodnia (np. „czy ma ktoś przewód zapłonowy do Forda Focusa? Sklepy czynne od poniedziałku, a kuna przegryzła”, „bardzo pilne, czy ma ktoś odsprzedać kuchenkę elektryczną, znajomi zostali bez kuchenki na święta”, „odsprzedam dwa bilety na jutrzejszy koncert, nie mogę iść”, „kupię bilet na sobotni mecz”) – PUBLIKUJEMY na stronie (werdykt publish, kategoria pomoc_dorazna, suggested_preset pusty), NIE odsyłamy na grupę; automat może to puścić sam. Pozostałe zasady obowiązują bez zmian: leki zawsze odrzucamy, także pilne; bez zwierząt, alkoholu, papierosów, próśb o pieniądze i reklamy; bilety tylko od osoby prywatnej, pojedyncze, bez zarabiania na odsprzedaży i nie od organizatora. Nadal na grupę: zwykłe kupię/sprzedam/oddam bez powodu do pośpiechu, także z samym słowem „pilnie” („pilnie kupię Xboxa”, „pilnie sprzedam szafę”).`;
@@ -66,18 +66,68 @@ export const TOW_RULE_ADD = `- Szukanie towarzystwa do wspólnego wyjścia (impr
 export const AUTO_RULES_ADD = `- NIE publikujemy pytań ani próśb o leki: zdobycie, zamienniki, dawkowanie, „kto ma / odsprzeda”, recepty, suplementy na choroby (ryzyko łamania standardów Facebooka i prawa farmaceutycznego).
 - NIE publikujemy pytań o adopcję zwierząt („szukam psa/kota do adopcji”, „kto odda”, „gdzie adoptować”) – tak samo jak ogłoszeń o oddaniu czy sprzedaży zwierząt.`;
 
+// Ogłoszenia o pracę: prośba o uzupełnienie. Pola takie jak na spottedkoszalin.pl/category/praca, bo strona robi z posta ogłoszenie.
+export const JOB_PRESETS = [
+  {
+    id: 'praca', name: 'Dam pracę', action: 'reject',
+    trigger: 'Ktoś DAJE pracę (osoba prywatna lub firma: szuka pracownika, opiekunki, niani, fachowca na stałe lub dorywczo), a w ogłoszeniu brakuje którejś z ważnych informacji: jaka praca, miejsce, godziny, stawka w złotych, kontakt.',
+    text: `Cześć! Dzięki za ogłoszenie o pracę. Żeby je opublikować, potrzebujemy kilku konkretów. Skopiuj poniższą listę, uzupełnij i odeślij w jednej wiadomości:
+
+Kogo szukasz:
+Na czym polega praca:
+Miejsce pracy (miasto, dzielnica lub ulica):
+Dni i godziny:
+Etat, część etatu czy dorywczo:
+Stawka (za godzinę, miesiąc lub całość, na rękę czy brutto):
+Rodzaj umowy:
+Od kiedy:
+Wymagania:
+Firma czy osoba prywatna (firma: podaj nazwę):
+Kontakt do ogłoszenia (telefon lub e-mail):
+
+Stawka jest obowiązkowa, mogą być widełki. Bez niej nie opublikujemy ogłoszenia. Konieczne są też: miejsce, godziny i kontakt. Resztę wpisz, jeśli wiesz.
+
+Nie podawaj wymagań co do płci, wieku czy narodowości, bo może to być uznane za dyskryminację.
+
+Ogłoszenie razem z kontaktem będzie widoczne publicznie na naszym Facebooku i może trafić na https://spottedkoszalin.pl/category/praca`,
+  },
+  {
+    id: 'szukam_pracy', name: 'Szukam pracy', action: 'reject',
+    trigger: 'Ktoś SZUKA pracy dla siebie (oferuje siebie do pracy, stałej lub dorywczej), a w ogłoszeniu brakuje którejś z ważnych informacji: jakiej pracy szuka, okolica, dyspozycyjność, oczekiwana stawka w złotych, kontakt.',
+    text: `Cześć! Chętnie pomożemy w szukaniu pracy. Żeby opublikować ogłoszenie, potrzebujemy kilku konkretów. Skopiuj poniższą listę, uzupełnij i odeślij w jednej wiadomości:
+
+Jakiej pracy szukasz:
+Doświadczenie i umiejętności:
+Gdzie możesz pracować (miasto, okolica, dojazd):
+Dni i godziny:
+Etat, część etatu czy dorywczo:
+Oczekiwana stawka (za godzinę lub miesiąc, na rękę):
+Od kiedy możesz zacząć:
+Prawo jazdy (jeśli masz, to jaka kategoria):
+Imię lub pseudonim:
+Kontakt do ogłoszenia (telefon lub e-mail):
+
+Oczekiwana stawka jest obowiązkowa, mogą być widełki. Bez niej nie opublikujemy ogłoszenia. Konieczne są też: rodzaj pracy, godziny i kontakt. Resztę wpisz, jeśli chcesz.
+
+Nie wysyłaj nam numeru PESEL, adresu zamieszkania ani skanów dokumentów.
+
+Ogłoszenie razem z kontaktem będzie widoczne publicznie na naszym Facebooku i może trafić na https://spottedkoszalin.pl/category/praca`,
+  },
+];
+
 // Szybkie odpowiedzi: treść + wyzwalacz (kiedy AI ma zaproponować) + akcja po wysłaniu.
 // Akcje: reject (odrzuć), commercial (oznacz jako reklama), conversation (przenieś do rozmów).
 export const DEFAULT_PRESETS = [
   {
     id: 'grupa', name: 'Do grupy', action: 'reject',
-    trigger: 'Prywatne ogłoszenie drobne, które nie pasuje na główny profil, ale pasuje do grupy: sprzedam / kupię / oddam / zamienię przedmioty (osoba prywatna, nie firma), oferty wynajmu mieszkania/pokoju (osoba SZUKAJĄCA mieszkania na własne potrzeby – publikujemy na profilu), praca dorywcza, korepetycje, podwózki i przewozy, drobne usługi osób prywatnych. NIE dotyczy zgubionych/znalezionych rzeczy i zwierząt – te publikujemy na profilu.',
+    trigger: 'Prywatne ogłoszenie drobne, które nie pasuje na główny profil, ale pasuje do grupy: sprzedam / kupię / oddam / zamienię przedmioty (osoba prywatna, nie firma), oferty wynajmu mieszkania/pokoju (osoba SZUKAJĄCA mieszkania na własne potrzeby – publikujemy na profilu), korepetycje, podwózki i przewozy, drobne usługi osób prywatnych. NIE dotyczy zgubionych/znalezionych rzeczy i zwierząt – te publikujemy na profilu – ani ogłoszeń o pracę.',
     text: `Hej, takich postów nie wrzucamy na główny profil, ale idealnie pasują na naszą grupę.
 Dodaj swoje ogłoszenie bezpośrednio tutaj: 👉 https://www.facebook.com/groups/grupaspottedkoszalin/`,
   },
+  ...JOB_PRESETS,
   {
     id: 'reklama', name: 'Reklama', action: 'commercial',
-    trigger: 'Firma, sklep, salon, lokal lub osoba prowadząca działalność chce za darmo wypromować biznes, usługę, produkt, otwarcie, promocję, płatne wydarzenie albo ofertę pracy.',
+    trigger: 'Firma, sklep, salon, lokal lub osoba prowadząca działalność chce za darmo wypromować biznes, usługę, produkt, otwarcie, promocję, płatne wydarzenie. NIE dotyczy ogłoszeń o pracę.',
     text: `Hej!
 Przesłana przez Ciebie wiadomość ma charakter komercyjny/reklamowy, a takich treści nie publikujemy bezpłatnie na naszej stronie.
 Jeśli jednak zależy Ci na dotarciu ze swoją ofertą do naszych odbiorców, chętnie podeślemy nasz cennik reklamowy. Daj znać, czy jesteś zainteresowany!`,
@@ -279,6 +329,27 @@ export function migrateSettings() {
       db.prepare("UPDATE settings SET value = ? WHERE key = 'page_rules'").run(`${cur.value.trimEnd()}\n${PILNE_RULE_ADD}\n${GDZIE_RULE_ADD}`);
     }
     db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_12_rules_pilne', '1')").run();
+  }
+  // 2026-12-31: ogłoszenia o pracę (daję / szukam) – prośba o uzupełnienie zamiast reklamy i odsyłania na grupę.
+  if (!has('migr_2026_12_ogloszenia_praca')) {
+    const cur = db.prepare("SELECT value FROM settings WHERE key = 'page_rules'").get();
+    if (cur) {
+      const lines = cur.value.replace('ofert pracy od firm, ', '').replace(', praca dorywcza)', ')').split('\n').filter((l) => !/kategoria szukam_pracy/.test(l));
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'page_rules'").run(`${lines.join('\n').trimEnd()}\n${PRACA_RULE_ADD}`);
+    }
+    const saved = db.prepare("SELECT value FROM settings WHERE key = 'presets'").get();
+    let list = null;
+    try { list = JSON.parse(saved?.value || ''); } catch { /* domyślne szablony mają już te zmiany */ }
+    if (Array.isArray(list) && list.length) {
+      for (const p of list) {
+        if (p.id === 'grupa') p.trigger = String(p.trigger || '').replace('praca dorywcza, ', '') + ' NIE dotyczy ogłoszeń o pracę.';
+        if (p.id === 'reklama') p.trigger = String(p.trigger || '').replace(' albo ofertę pracy', '') + ' NIE dotyczy ogłoszeń o pracę.';
+      }
+      const at = list.findIndex((p) => p.id === 'grupa') + 1;
+      list.splice(at, 0, ...JOB_PRESETS.filter((j) => !list.some((p) => p.id === j.id)));
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'presets'").run(JSON.stringify(list));
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('migr_2026_12_ogloszenia_praca', '1')").run();
   }
   // 2026-12-01: licznik kosztów AI wyzerowany na prośbę moderatora (liczymy od chwili wdrożenia).
   if (!has('cost_reset_at')) db.prepare("INSERT INTO settings (key, value) VALUES ('cost_reset_at', ?)").run(String(Date.now()));
