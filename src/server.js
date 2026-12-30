@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { db, DATA_DIR, MEDIA_DIR, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
 import { getSettings, saveSettings, getPresets } from './settings.js';
 import { aiEnabled, AI_MODEL, AI_MODEL_FOLLOWUP } from './ai.js';
+import { versionsFor } from './versions.js';
 import { fbEnabled, verifySignature, saveMedia, diagnose, editPost, deletePost, postUrlBase } from './facebook.js';
 import { refreshAdTalk, listOpenThreads, getThread, upsertThread, sendAndLog, logMessage, deleteMessagesWhere } from './threads.js';
 import { handleWebhook, addToInbox, createSubmission } from './inbox.js';
@@ -643,6 +644,18 @@ app.post('/api/submissions/:id/publish-now', (req, res) => {
   if (!sub) return;
   updateSubmission(sub.id, { scheduled_at: Date.now() });
   res.json({ ok: true });
+});
+
+// Wersje treści do suwaka na karcie (tworzone raz, potem z bazy).
+app.post('/api/submissions/:id/versions', async (req, res) => {
+  const sub = load(req, res, ['new', 'failed']);
+  if (!sub) return;
+  try {
+    res.json(await versionsFor(sub.id));
+  } catch (err) {
+    console.error(`[Wersje] #${sub.id}:`, err.message);
+    res.status(502).json({ error: 'Nie udało się zrobić wersji: ' + String(err.message).slice(0, 200) });
+  }
 });
 
 app.post('/api/submissions/:id/reanalyze', (req, res) => {

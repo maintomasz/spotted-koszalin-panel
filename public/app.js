@@ -209,6 +209,9 @@ const fmtShort = (ts) => {
   return sameDay ? fmtTime(ts) : fmt(ts);
 };
 
+// Suwak na karcie: cztery wersje tej samej treści.
+const VERSIONS = ['Oryginał', 'Poprawiona', 'Ugrzeczniona', 'Maksymalnie grzeczna'];
+
 function fillCard(c, s) {
   const el = c.el;
   const ai = s.ai_result;
@@ -222,7 +225,8 @@ function fillCard(c, s) {
     : afterAd ? '💰 Ważne: pisze po reklamie'
     : skipped ? `${s.has_video ? '🎬' : (s.attachments || []).length ? '📷' : '📝'} Bez oceny AI – sprawdź sam` : VERDICT[verdict];
   const suggested = ai && ai.suggested_text ? ai.suggested_text : s.original_text;
-  const changed = !!(ai?.suggested_text && ai.suggested_text.trim() !== (s.original_text || '').trim());
+  const hasText = !!(s.original_text || '').trim();
+  const startStep = ai?.suggested_text ? 2 : 1;
   const notes = new Map((ai?.image_notes || []).map((n) => [n.image_number, n]));
   const hideNotes = [...notes.values()].filter((n) => n.needs_anonymization && n.what_to_hide);
   const issues = !aiPending && ai?.issues ? ai.issues : [];
@@ -256,7 +260,11 @@ function fillCard(c, s) {
     ${hideNotes.length ? `<div class="img-notes">⚠️ Zakryj: ${groupNotes(hideNotes)}</div>` : ''}` : ''}
     <div class="post" data-act="edit" title="Dotknij, aby edytować">${suggested ? esc(suggested) : '<i>(bez tekstu)</i>'}</div>
     <textarea class="post-edit" hidden>${esc(suggested)}</textarea>
-    ${changed ? `<details class="orig"><summary>Oryginał (AI poprawiło tekst)</summary><div class="original">${esc(s.original_text || '(bez tekstu)')}</div><a data-act="use-original">↩︎ wstaw oryginał</a></details>` : ''}
+    ${hasText && !aiPending ? `<div class="ver">
+      <input type="range" class="ver-range" min="1" max="4" step="1" value="${startStep}" aria-label="Wersja treści" aria-valuetext="${VERSIONS[startStep - 1]}">
+      <div class="ver-names">${VERSIONS.map((n, i) => `<button type="button" data-act="ver" data-step="${i + 1}" class="${i + 1 === startStep ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="ver-note" hidden></div>
+    </div>` : ''}
     ${`
     ${quickReplies(ai?.suggested_preset, 'preset')}
     <div class="actions6">
@@ -277,6 +285,62 @@ function fillCard(c, s) {
     ta.setSelectionRange(ta.value.length, ta.value.length);
   };
   ta.addEventListener('input', () => { c.dirty = true; autosize(); });
+  // Suwak wersji. Ręczne poprawki zostają przy swojej wersji, więc można wracać bez ich utraty.
+  let step = startStep;     // wersja wybrana na suwaku
+  let shown = startStep;    // wersja, której treść jest teraz w polu
+  let verBusy = false;
+  const drafts = { 1: s.original_text, 2: ai?.suggested_text || null, 3: null, 4: null };
+  let verInfo = null;
+  const takeVersions = (v) => {
+    verInfo = v;
+    drafts[2] ??= v.corrected;
+    drafts[3] ??= v.polite;
+    drafts[4] ??= v.safest;
+  };
+  if (s.versions && s.versions.source === (s.original_text || '').trim()) takeVersions(s.versions);
+  const range = $('.ver-range', el);
+  const markStep = () => {
+    range.value = step;
+    range.setAttribute('aria-valuetext', VERSIONS[step - 1]);
+    el.querySelectorAll('.ver-names button').forEach((b) => b.classList.toggle('on', Number(b.dataset.step) === step));
+  };
+  const showStep = () => {
+    shown = step;
+    ta.value = drafts[step];
+    view.textContent = drafts[step];
+    if (!ta.hidden) autosize();
+    const note = $('.ver-note', el);
+    note.hidden = !(verInfo && step >= 3);
+    if (!note.hidden) {
+      const high = verInfo.risk === 'wysokie';
+      note.className = `ver-note risk-${high ? 'high' : verInfo.risk === 'srednie' ? 'mid' : 'low'}`;
+      note.textContent = `${high ? '⛔ Lepiej nie publikować. ' : verInfo.risk === 'srednie' ? '⚠️ Zostało trochę ryzyka. ' : '✅ Ryzyko niskie. '}${verInfo.note || ''}`;
+    }
+  };
+  const setStep = async (n) => {
+    if (n === step) return;
+    drafts[shown] = ta.value;
+    step = n;
+    c.dirty = true;
+    markStep();
+    if (drafts[step] != null) return showStep();
+    if (verBusy) return;
+    verBusy = true;
+    const note = $('.ver-note', el);
+    note.hidden = false;
+    note.className = 'ver-note';
+    note.innerHTML = '<span class="spinner"></span> AI przygotowuje wersje…';
+    try {
+      takeVersions(await api(`/api/submissions/${s.id}/versions`, { body: {} }));
+    } catch (err) {
+      step = shown;
+      toast('⚠️ ' + err.message);
+    }
+    verBusy = false;
+    markStep();
+    showStep();
+  };
+  range?.addEventListener('change', () => setStep(Number(range.value)));
   el.querySelectorAll('.thumb').forEach((t) => t.addEventListener('click', (e) => {
     if (e.target.closest('.tick')) {
       const on = t.dataset.on !== '1';
@@ -320,7 +384,8 @@ function fillCard(c, s) {
     const act = a.dataset.act;
     if (act === 'edit') return startEdit();
     if (act === 'zoom') return lightbox(a.dataset.src);
-    if (act === 'use-original') { ta.value = s.original_text; view.textContent = s.original_text; c.dirty = true; return; }
+    if (act === 'ver') return setStep(Number(a.dataset.step));
+    if (verBusy && step !== shown && act.startsWith('approve')) return toast('⏳ Poczekaj, AI kończy wybraną wersję');
     if (act === 'approve') {
       return decide(a, 'approve', { text: ta.value, images: selectedImages(), video: selectedVideo() }, (r) => `✅ Zaplanowano na ${fmtTime(r.scheduled_at)}`);
     }
@@ -1129,6 +1194,12 @@ async function renderSettings() {
       <textarea id="rules" style="min-height:200px">${esc(s.page_rules)}</textarea>
     </div>
     <div class="card">
+      <h2>Słowa zakrywane gwiazdkami</h2>
+      <div class="stat">Wpisz początki słów, po przecinku: „petard” zakryje petardy, petardami i petardę (np. „pet**dy”). Działa w wersjach poprawionych przez AI i w postach automatu. Oryginał zostaje bez zmian.</div>
+      <textarea id="censorWords" style="min-height:60px">${esc(s.censor_words)}</textarea>
+      <div class="actions"><button class="btn primary" id="saveCensor">Zapisz słowa</button></div>
+    </div>
+    <div class="card">
       <h2>Szybkie odpowiedzi</h2>
       <div class="stat">Gotowe wiadomości do wysłania jednym dotknięciem. <b>Kiedy pasuje</b> to wskazówka dla AI – na tej podstawie podpowie ⭐ odpowiedni szablon. Szablon „Odrzucenie” wysyła przycisk ⛔ Odrzuć, a „Reklama” – przycisk 💰 Reklama.</div>
       <div id="presets"></div>
@@ -1234,6 +1305,7 @@ async function renderSettings() {
     settingsCache = await api('/api/settings', { method: 'PUT', body: {
       interval_minutes: $('#interval').value,
       page_rules: $('#rules').value,
+      censor_words: $('#censorWords').value,
       smart_routing: $('#smart').checked ? '1' : '0',
       template_published: $('#tpub').value,
       presets: [...document.querySelectorAll('#presets .preset')].map((el) => ({
@@ -1241,6 +1313,10 @@ async function renderSettings() {
         trigger: $('.p-trigger', el).value.trim(), text: $('.p-text', el).value,
       })),
     } });
+    toast('Zapisano');
+  });
+  $('#saveCensor').onclick = (e) => act1(e.target, async () => {
+    settingsCache = await api('/api/settings', { method: 'PUT', body: { censor_words: $('#censorWords').value } });
     toast('Zapisano');
   });
   $('#tsend').onclick = (e) => act1(e.target, async () => {

@@ -1,6 +1,8 @@
 // Kolejka: ocena AI w tle + publikowanie zatwierdzonych postów w odstępach czasu.
 import { db, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
 import { getSettings, fillPublishedTemplate, migrateSettings, getPresets } from './settings.js';
+import { censorWords } from './censor.js';
+import { versionsFor } from './versions.js';
 import { analyzeSubmission, classifyFollowup, isPlainThanks, wantsPriceList, autoPublishCheck } from './ai.js';
 import { fbEnabled, publishPost, getPermalink, getPageReplies, getUserName } from './facebook.js';
 import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, sentAdRecently, refreshAdTalk, isAdReply, deleteMessagesWhere } from './threads.js';
@@ -292,6 +294,12 @@ async function runAi() {
         }
         const { result, cost: fullCost } = await analyzeSubmission(sub, getSettings(), history);
         const cost = fullCost + followupCost;
+        // Słowa typu „fajerwerki”, „petardy” zakrywamy gwiazdkami – także w postach, które puszcza automat.
+        if (result.suggested_text || result.verdict === 'publish' || result.verdict === 'needs_edit') {
+          const base = result.suggested_text || sub.original_text || '';
+          const masked = censorWords(base, getSettings().censor_words);
+          if (masked !== base) result.suggested_text = masked;
+        }
         const fresh = getSubmission(id);
         if (!fresh) return; // dane usunięto w trakcie oceny
         // Jeśli w trakcie oceny doszła nowa wiadomość od tej osoby – oceniamy jeszcze raz.
@@ -302,6 +310,10 @@ async function runAi() {
         });
         // Moderator zdecydował w trakcie oceny – automat już nic nie zmienia.
         if (fresh.status !== 'new') return;
+        // Do poprawki → wersje na suwak robimy od razu w tle, żeby były gotowe, zanim moderator otworzy kartę.
+        if (!changed && result.verdict === 'needs_edit' && (sub.original_text || '').trim()) {
+          versionsFor(id).catch((err) => console.error(`[Wersje] #${id}:`, err.message));
+        }
         // Rozmowa z adminem, a nie post → przenosimy do „Rozmów” jako otwarty wątek.
         if (!changed && result.verdict === 'conversation' && fresh.sender_id && getSettings().smart_routing === '1') {
           updateSubmission(id, { status: 'conversation', decided_at: Date.now() });

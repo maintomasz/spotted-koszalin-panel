@@ -76,6 +76,10 @@ db.exec(`
 if (!db.prepare('PRAGMA table_info(submissions)').all().some((c) => c.name === 'flags')) {
   db.exec("ALTER TABLE submissions ADD COLUMN flags TEXT NOT NULL DEFAULT ''");
 }
+// Migracja: gotowe wersje treści (poprawiona, ugrzeczniona, najostrożniejsza) do suwaka na karcie.
+if (!db.prepare('PRAGMA table_info(submissions)').all().some((c) => c.name === 'versions')) {
+  db.exec('ALTER TABLE submissions ADD COLUMN versions TEXT');
+}
 // Dziennik kosztów AI (bez treści i osób). Zostaje po usunięciu zgłoszenia, więc „Wyczyść odrzucone” nie zaniża licznika.
 db.exec(`
   CREATE TABLE IF NOT EXISTS ai_costs (submission_id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, usd REAL NOT NULL DEFAULT 0);
@@ -106,7 +110,7 @@ if (!db.prepare('PRAGMA table_info(threads)').all().some((c) => c.name === 'pres
   db.exec('ALTER TABLE threads ADD COLUMN preset TEXT');
 }
 
-const JSON_FIELDS = ['attachments', 'ai_result', 'final_images'];
+const JSON_FIELDS = ['attachments', 'ai_result', 'final_images', 'versions'];
 
 export function parseRow(row) {
   if (!row) return row;

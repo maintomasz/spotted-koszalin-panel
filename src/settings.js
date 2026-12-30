@@ -40,6 +40,8 @@ Jeśli podoba Ci się nasza praca, możesz postawić nam kawę: https://buycoffe
   smart_routing: '0',
   // 1 = AI samo publikuje bardzo bezpieczne posty tekstowe (bez zdjęć/wideo), po podwójnej ocenie i z czasem na wycofanie.
   auto_publish: '1',
+  // Początki słów, które panel zakrywa gwiazdkami w poprawionych wersjach (po przecinku).
+  censor_words: 'fajerwerk, petard, pirotechni, sztuczn ogni',
 };
 
 export const HELP_RULE_ADD = `- WYJĄTEK od zasady o grupie: krótkie, jednorazowe prośby o pomoc fizyczną – ktoś szuka ludzi do przeprowadzki, przeniesienia, wniesienia lub zniesienia czegoś (mebli, lady, pralki itp.) na konkretny dzień – PUBLIKUJEMY na stronie (werdykt publish, kategoria pomoc_dorazna), NIE odsyłamy na grupę. Ludzie potrzebują tej pomocy szybko. Warunek: brak negatywnego podtekstu, zagrożeń i rzeczy zakazanych (np. przenoszenie czegoś podejrzanego, nielegalna praca), brak reklamy firmy przeprowadzkowej.`;
