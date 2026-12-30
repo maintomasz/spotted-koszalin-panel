@@ -7,6 +7,7 @@ import { analyzeSubmission, classifyFollowup, isPlainThanks, wantsPriceList, aut
 import { fbEnabled, publishPost, getPermalink, getPageReplies, getUserName } from './facebook.js';
 import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, sentAdRecently, refreshAdTalk, isAdReply, deleteMessagesWhere } from './threads.js';
 import { createSubmission } from './inbox.js';
+import { syncSite } from './site.js';
 import { contactReason, autoBlockedAfterErase, takeAiRun, cleanupGuard } from './guard.js';
 
 const MIN = 60 * 1000;
@@ -367,6 +368,7 @@ async function runPublisher() {
       else postId = 'DEMO-' + sub.id;
       updateSubmission(sub.id, { status: 'published', published_at: Date.now(), fb_post_id: postId, publish_error: null });
       console.log(`[Publikacja] #${sub.id} opublikowano (${postId})`);
+      if (fbEnabled()) syncSite(postId);   // w tle: post od razu trafia też na spottedkoszalin.pl
       if (!getSubmission(sub.id)) {
         console.warn(`[RODO] autor usunął dane w trakcie publikacji – sprawdź post ${postId} na Facebooku`);
         return;
@@ -470,6 +472,7 @@ function runCleanup() {
 export function startWorkers() {
   migrateSettings();
   reflowQueue();
+  if (fbEnabled()) syncSite('', [5_000]);   // po restarcie strona nadrabia posty opublikowane tuż przed nim
   runCleanup();
   setInterval(runCleanup, 6 * 3600 * 1000);
   // Po restarcie serwera: dokończ przerwane oceny i publikacje.
