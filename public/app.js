@@ -1366,7 +1366,7 @@ function jobCard(j) {
       <button class="btn" data-ja="edit-open">✏️ Edytuj</button>
       ${j.status === 'pending' ? '<button class="btn danger" data-ja="reject-open">⛔ Odrzuć</button>' : ''}`;
   } else if (j.status === 'approved' && !expired) {
-    actions = `<a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">👁 Zobacz na stronie ↗</a>
+    actions = `<a class="btn" href="${/^https?:\/\//.test(j.url || '') ? esc(j.url) : '#'}" target="_blank" rel="noopener">👁 Zobacz na stronie ↗</a>
       <button class="btn" data-ja="extend" data-days="7">➕ Przedłuż o 7 dni</button>
       <button class="btn" data-ja="edit-open">✏️ Edytuj</button>
       <button class="btn danger" data-ja="unpublish">🗑 Zdejmij</button>`;
@@ -1375,10 +1375,10 @@ function jobCard(j) {
       <button class="btn" data-ja="extend" data-days="14">na 14 dni</button><button class="btn" data-ja="extend" data-days="30">na 30 dni</button>
       <button class="btn" data-ja="edit-open">✏️ Edytuj</button>`;
   }
-  const when = j.status === 'pending' ? `wysłane ${fmtDate(j.created_at)} · autor wybrał <b>${j.duration_days} dni</b>`
+  const when = j.status === 'pending' ? `wysłane ${fmtDate(j.created_at)} · autor wybrał <b>${Number(j.duration_days) || 0} dni</b>`
     : j.status === 'approved' ? `opublikowane ${fmtDate(j.published_at)} · ${expired ? '<b>wygasło</b>' : `ważne do <b>${fmtDate(j.expires_at)}</b>`}`
     : j.status === 'expired' ? `wygasło ${fmtDate(j.expires_at)}` : `${esc(j.status_label)}`;
-  return `<div class="card job" data-job="${j.id}">
+  return `<div class="card job" data-job="${Number(j.id) || 0}">
     <div class="meta"><span class="badge ${offer ? 'v-commercial' : 'v-conversation'}">${offer ? '💼 Oferuję pracę' : '🙋 Szukam pracy'}</span>${j.industry ? `<span class="chip">${esc(j.industry)}</span>` : ''}<span>${when}</span></div>
     <div class="job-head">${j.logo_url ? `<img src="${esc(j.logo_url)}" alt="" class="job-logo">` : ''}
       <div><div class="job-title">${esc(j.title)}</div><div class="stat">${esc((offer ? j.company_name : j.person_name) || '')}${j.location ? ` · ${esc(j.location)}` : ''}</div></div></div>
@@ -1439,7 +1439,8 @@ async function loadSecurity(extraHtml = '') {
   box.innerHTML = `
     ${extraHtml}
     ${s.totp ? `<div class="label">Aktualny kod z aplikacji „Hasła” – potrzebny do zmian poniżej</div>
-      <input id="secCode" class="sec-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="9">` : ''}
+      <input id="secCode" class="sec-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="9">` : `<div class="label">Hasło do panelu – potrzebne do zmian poniżej</div>
+      <input id="secPass" type="password" autocomplete="current-password" style="max-width:260px">`}
     <h3 class="sec-h">🔑 Passkey (Face ID / Touch ID)</h3>
     ${s.passkeys.length ? `<div class="sec-list">${s.passkeys.map((p) => `<div class="sec-item">
         <span><b>${esc(p.name)}</b><br><span class="stat">dodany ${fmt(p.created)}${p.lastUsed ? ` · ostatnio ${fmt(p.lastUsed)}` : ''}</span></span>
@@ -1454,7 +1455,7 @@ async function loadSecurity(extraHtml = '') {
       <div class="actions"><button class="btn" data-sec="totp-setup">Włącz kody</button></div><div id="totpSetup"></div>`}
     ${!s.totp && !s.passkeys.length ? '<div class="stat sec-warn">⚠️ Teraz do panelu wpuszcza samo hasło.</div>' : ''}`;
 }
-const secCode = () => $('#secCode')?.value.trim() || '';
+const secProof = () => ({ code: $('#secCode')?.value.trim() || '', password: $('#secPass')?.value || '' });
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-sec]');
   if (!b) return;
@@ -1467,18 +1468,18 @@ document.addEventListener('click', async (e) => {
   await act1(b, async () => {
     if (act === 'pk-add') {
       const name = $('#pkName')?.value.trim() || deviceName();
-      const o = await api('/api/security/passkey/options', { body: { code: secCode() } });
+      const o = await api('/api/security/passkey/options', { body: secProof() });
       const response = await window.passkey.create(o.options);
       await api('/api/security/passkey', { body: { response, challengeId: o.challengeId, name } });
       toast('🔑 Passkey dodany – inne urządzenia zostały wylogowane');
       await loadSecurity();
     } else if (act === 'pk-delete') {
       if (!confirm('Usunąć ten passkey? Na tym urządzeniu nie zalogujesz się już nim.')) return;
-      await api(`/api/security/passkey/${encodeURIComponent(b.dataset.id)}/delete`, { body: { code: secCode() } });
+      await api(`/api/security/passkey/${encodeURIComponent(b.dataset.id)}/delete`, { body: secProof() });
       toast('Usunięto passkey');
       await loadSecurity();
     } else if (act === 'totp-setup') {
-      const t = await api('/api/security/totp/setup', { body: {} });
+      const t = await api('/api/security/totp/setup', { body: secProof() });
       const isApple = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
       $('#totpSetup').innerHTML = `<div class="sec-setup">
         <div class="stat"><b>1.</b> ${isApple ? 'Na tym urządzeniu kliknij przycisk – otworzy się aplikacja „Hasła”. Wybierz w niej wpis panelu (albo utwórz nowy).' : 'Zeskanuj kod aparatem iPhone’a – zaproponuje dodanie kodu do aplikacji „Hasła”.'}</div>
@@ -1495,11 +1496,11 @@ document.addEventListener('click', async (e) => {
       await loadSecurity(recoveryBox(r.recoveryCodes));
     } else if (act === 'recovery') {
       if (!confirm('Utworzyć nowe kody awaryjne? Stare przestaną działać.')) return;
-      const r = await api('/api/security/recovery', { body: { code: secCode() } });
+      const r = await api('/api/security/recovery', { body: secProof() });
       await loadSecurity(recoveryBox(r.recoveryCodes));
     } else if (act === 'totp-off') {
       if (!confirm('Wyłączyć kody z aplikacji? Kody awaryjne też przestaną działać.')) return;
-      await api('/api/security/totp/disable', { body: { code: secCode() } });
+      await api('/api/security/totp/disable', { body: secProof() });
       toast('Kody wyłączone');
       await loadSecurity();
     }

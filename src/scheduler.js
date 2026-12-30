@@ -5,6 +5,7 @@ import { analyzeSubmission, classifyFollowup, isPlainThanks, wantsPriceList, aut
 import { fbEnabled, publishPost, getPermalink, getPageReplies, getUserName } from './facebook.js';
 import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, sentAdRecently, refreshAdTalk, isAdReply, deleteMessagesWhere } from './threads.js';
 import { createSubmission } from './inbox.js';
+import { contactReason, autoBlockedAfterErase, takeAiRun, cleanupGuard } from './guard.js';
 
 const MIN = 60 * 1000;
 // Ludzie często wysyłają najpierw tekst, a zdjęcia po chwili (zmierzone: nawet po 100 s) – AI i automat czekają 2 minuty ciszy.
@@ -69,8 +70,10 @@ export function autoBlockReason(sub, result) {
   if (sub.has_video || (sub.attachments || []).length) return 'są załączniki';
   if (String(sub.flags || '').includes('author_edit')) return 'autor dopisywał';
   if (text.length < 15 || text.length > 700) return 'za krótki lub za długi';
-  if (/(https?:\/\/|www\.|\.(pl|com|eu|net|org)\b|@)/i.test(text)) return 'link lub adres';
-  if (/(\d[\s-]?){7,}/.test(text)) return 'numer telefonu/ciąg cyfr';
+  // Sprawdzamy i tekst do publikacji, i oryginał autora.
+  const contact = contactReason(text) || contactReason(sub.original_text);
+  if (contact) return contact;
+  if (sub.sender_id && autoBlockedAfterErase(sub.sender_id)) return 'ta osoba niedawno usunęła dane';
   // Ostrożnie z osobami, które ostatnio miały odrzucenie/reklamę.
   if (sub.sender_id && db.prepare(`SELECT 1 FROM submissions WHERE sender_id = ? AND id != ? AND status IN ('rejected','commercial')
       AND decided_at > ?`).get(sub.sender_id, sub.id, Date.now() - 7 * 24 * 3600 * 1000)) return 'ta osoba miała niedawno odrzucenie';
@@ -101,6 +104,7 @@ export async function maybeAutoRedirect(id, result) {
   if (!preset?.text?.trim()) return false;
   const replyStatus = await sendAndLog(sub.sender_id, preset.text.trim(), { kind: `preset_${rule.preset}`, submissionId: id });
   const fresh = getSubmission(id);
+  if (!fresh) return true; // dane usunięto w trakcie wysyłania
   if (fresh.status !== 'new' || fresh.updated_at !== sub.updated_at) { // autor dosłał coś w trakcie wysyłania → karta zostaje dla moderatora
     updateSubmission(id, { reply_sent: replyStatus, flags: [...String(fresh.flags || '').split(',').filter(Boolean), `${rule.flag}_stopped`, 'po_automacie'].join(',') });
     return true;
@@ -125,6 +129,7 @@ async function testAutoPublish(sub, result, settings) {
     note = `automat by ${r.result.safe ? 'puścił' : 'nie puścił'}: ${r.result.reason}`;
   }
   const fresh = getSubmission(sub.id);
+  if (!fresh) return;
   updateSubmission(sub.id, { ai_cost_usd: (fresh.ai_cost_usd || 0) + cost, ai_result: { ...fresh.ai_result, auto_note: `🤖 TEST: ${note}` } });
 }
 
@@ -137,6 +142,7 @@ async function maybeAutoPublish(id, result) {
   const finalText = (result.suggested_text || sub.original_text).trim();
   const { result: check, cost } = await autoPublishCheck({ originalText: sub.original_text, finalText, settings });
   const fresh = getSubmission(id);
+  if (!fresh) return; // dane usunięto w trakcie
   updateSubmission(id, { ai_cost_usd: (fresh.ai_cost_usd || 0) + cost });
   // W międzyczasie moderator mógł już coś zrobić albo autor dopisać wiadomość – wtedy nie ruszamy.
   if (!check.safe || fresh.status !== 'new' || fresh.updated_at !== sub.updated_at || getSettings().auto_publish !== '1') {
@@ -231,6 +237,7 @@ async function runAi() {
     (async () => {
       if (getSubmission(id).source === 'facebook') await refreshAdTalk(getSubmission(id).sender_id);
       const sub = getSubmission(id);
+      if (!sub) { aiBusy--; return; } // dane usunięto
       if (sub.status !== 'new') { updateSubmission(id, { ai_status: 'skipped' }); aiBusy--; return; } // moderator zdążył zdecydować
       const startedVersion = sub.updated_at;
       const afterAd = sentAdRecently(sub.sender_id, sub.id);
@@ -255,6 +262,7 @@ async function runAi() {
         return;
       }
       try {
+        if (!takeAiRun(sub.sender_id)) throw new Error('Ta osoba wyczerpała dzienny limit ocen AI – oceń ręcznie.');
         // Kontekst: wcześniejsze zgłoszenia tej osoby z 24 h – żeby AI rozpoznało ciąg dalszy rozmowy.
         const history = sub.sender_id
           ? db.prepare(`SELECT * FROM submissions WHERE sender_id = ? AND id != ? AND created_at > ? ORDER BY created_at DESC LIMIT 5`)
@@ -270,6 +278,7 @@ async function runAi() {
           followupCost = f?.cost || 0;
           if (f && f.result.kind !== 'new_submission') {
             const cur = getSubmission(id);
+            if (!cur) return; // dane usunięto w trakcie oceny
             updateSubmission(id, {
               ai_status: cur.updated_at !== startedVersion ? 'pending' : 'done', ai_error: null,
               ai_cost_usd: (cur.ai_cost_usd || 0) + followupCost,
@@ -284,12 +293,15 @@ async function runAi() {
         const { result, cost: fullCost } = await analyzeSubmission(sub, getSettings(), history);
         const cost = fullCost + followupCost;
         const fresh = getSubmission(id);
+        if (!fresh) return; // dane usunięto w trakcie oceny
         // Jeśli w trakcie oceny doszła nowa wiadomość od tej osoby – oceniamy jeszcze raz.
         const changed = fresh.updated_at !== startedVersion;
         updateSubmission(id, {
           ai_status: changed ? 'pending' : 'done', ai_result: result, ai_error: null,
           ai_cost_usd: (fresh.ai_cost_usd || 0) + cost,
         });
+        // Moderator zdecydował w trakcie oceny – automat już nic nie zmienia.
+        if (fresh.status !== 'new') return;
         // Rozmowa z adminem, a nie post → przenosimy do „Rozmów” jako otwarty wątek.
         if (!changed && result.verdict === 'conversation' && fresh.sender_id && getSettings().smart_routing === '1') {
           updateSubmission(id, { status: 'conversation', decided_at: Date.now() });
@@ -343,6 +355,10 @@ async function runPublisher() {
       else postId = 'DEMO-' + sub.id;
       updateSubmission(sub.id, { status: 'published', published_at: Date.now(), fb_post_id: postId, publish_error: null });
       console.log(`[Publikacja] #${sub.id} opublikowano (${postId})`);
+      if (!getSubmission(sub.id)) {
+        console.warn(`[RODO] autor usunął dane w trakcie publikacji – sprawdź post ${postId} na Facebooku`);
+        return;
+      }
       updateSubmission(sub.id, { reply_sent: await notifyPublished(sub, postId) });
     } catch (err) {
       console.error(`[Publikacja] #${sub.id} błąd:`, err.message);
@@ -389,6 +405,7 @@ async function runFollowups() {
       else if (atts.some((a) => ['image', 'video', 'image_error'].includes(a.type))) kind = 'new_submission'; // zdjęcia i wideo bez AI → karta dla moderatora
       else if (sentAdRecently(senderId)) kind = 'new_submission'; // po reklamie bez AI → karta dla moderatora
       else try {
+        if (!takeAiRun(senderId)) throw new Error('dzienny limit ocen AI dla tej osoby');
         const { result, cost } = await classifyFollowup({ newText: text, hasImages: atts.some((a) => a.type === 'image'), decision, settings: getSettings() });
         if (decision) db.prepare('UPDATE submissions SET ai_cost_usd = ai_cost_usd + ? WHERE id = ?').run(cost, decision.id);
         kind = result.kind;
@@ -425,15 +442,16 @@ async function runFollowups() {
 }
 
 // Retencja (RODO): zgłoszenia starsze niż RETENTION_DAYS są trwale usuwane razem ze zdjęciami.
-const RETENTION_DAYS = Number(process.env.RETENTION_DAYS || 180);
+const RETENTION_DAYS = Number(process.env.RETENTION_DAYS) >= 1 ? Number(process.env.RETENTION_DAYS) : 180;
 function runCleanup() {
   const cutoff = Date.now() - RETENTION_DAYS * 24 * 3600 * 1000;
   const n = deleteSubmissionsWhere("created_at < ? AND status NOT IN ('queued','publishing')", cutoff);
-  deleteMessagesWhere('created_at < ? AND pending = 0', cutoff);
-  db.prepare("DELETE FROM threads WHERE state = 'closed' AND updated_at < ?").run(cutoff);
+  deleteMessagesWhere('created_at < ?', cutoff);
+  db.prepare('DELETE FROM threads WHERE COALESCE(last_in_at, updated_at) < ?').run(cutoff);
+  cleanupGuard();
   // Osoby, po których nie została żadna wiadomość ani zgłoszenie.
   db.prepare('DELETE FROM people WHERE sender_id NOT IN (SELECT sender_id FROM messages) AND sender_id NOT IN (SELECT sender_id FROM submissions WHERE sender_id IS NOT NULL)').run();
-  db.prepare('DELETE FROM processed_mids WHERE at < ?').run(Date.now() - 30 * 24 * 3600 * 1000);
+  db.prepare('DELETE FROM processed_mids WHERE at < ?').run(cutoff);
   if (n) console.log(`[Retencja] usunięto ${n} zgłoszeń starszych niż ${RETENTION_DAYS} dni`);
 }
 

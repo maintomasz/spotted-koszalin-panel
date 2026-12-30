@@ -79,6 +79,7 @@ export async function diagnose() {
 }
 
 export async function getUserName(psid) {
+  if (!/^\d+$/.test(String(psid))) return null;
   try {
     const u = await graph('GET', psid, { params: { fields: 'first_name,last_name,name' } });
     return u.name || [u.first_name, u.last_name].filter(Boolean).join(' ') || null;
@@ -89,23 +90,46 @@ export async function getUserName(psid) {
 
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/3gpp': '3gp' };
 
+// Pobieramy tylko z serwerów Meta i przerywamy, gdy plik jest za duży (żeby nikt nie zapchał pamięci ani dysku).
+const MAX_IMAGE = 25 * 1024 * 1024;
+const MAX_VIDEO = 200 * 1024 * 1024;
+export function metaUrl(raw) {
+  let u;
+  try { u = new URL(raw); } catch { return false; }
+  return u.protocol === 'https:' && /(^|\.)(fbcdn\.net|fbsbx\.com|facebook\.com)$/.test(u.hostname);
+}
+async function fetchLimited(url, max, what) {
+  if (!metaUrl(url)) throw new Error('Plik nie pochodzi z serwera Facebooka – nie pobieram');
+  let res;
+  for (let hop = 0; ; hop++) {
+    res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(120_000) });
+    if (![301, 302, 303, 307, 308].includes(res.status)) break;
+    url = new URL(res.headers.get('location') || '', url).href;
+    if (hop >= 3 || !metaUrl(url)) throw new Error('Podejrzane przekierowanie pliku – nie pobieram');
+  }
+  if (!res.ok) throw new Error(`Nie udało się pobrać ${what} (HTTP ${res.status})`);
+  const tooBig = () => new Error(`Plik jest za duży (ponad ${max / 1024 / 1024} MB)`);
+  if (Number(res.headers.get('content-length')) > max) { await res.body?.cancel(); throw tooBig(); }
+  const parts = [];
+  let size = 0;
+  for await (const chunk of res.body) {
+    size += chunk.length;
+    if (size > max) throw tooBig();
+    parts.push(chunk);
+  }
+  return { buf: Buffer.concat(parts), type: (res.headers.get('content-type') || '').split(';')[0].trim() };
+}
+
 // Pobiera zdjęcie z Facebooka na dysk (linki FB wygasają, więc trzymamy kopię).
 export async function downloadImage(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Nie udało się pobrać zdjęcia (HTTP ${res.status})`);
-  const mime = (res.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
-  const buf = Buffer.from(await res.arrayBuffer());
-  return saveMedia(buf, mime);
+  const { buf, type } = await fetchLimited(url, MAX_IMAGE, 'zdjęcia');
+  return saveMedia(buf, type || 'image/jpeg');
 }
 
 // Pobiera wideo z Messengera na dysk, żeby dało się je obejrzeć w panelu i opublikować (linki FB wygasają).
 export async function downloadVideo(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Nie udało się pobrać wideo (HTTP ${res.status})`);
-  const mime = (res.headers.get('content-type') || 'video/mp4').split(';')[0].trim();
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > 1024 * 1024 * 1024) throw new Error('Wideo jest za duże (ponad 1 GB)');
-  return { ...saveMedia(buf, mime.startsWith('video/') ? mime : 'video/mp4'), size: buf.length };
+  const { buf, type } = await fetchLimited(url, MAX_VIDEO, 'wideo');
+  return { ...saveMedia(buf, type.startsWith('video/') ? type : 'video/mp4'), size: buf.length };
 }
 
 export function saveMedia(buf, mime) {

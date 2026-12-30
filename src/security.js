@@ -18,11 +18,16 @@ function emptyState() {
   return { totp: null, recovery: [], passkeys: [], userId: crypto.randomBytes(16).toString('base64url') };
 }
 let state = emptyState();
-if (process.env.SECURITY_RESET === '1') {
-  // Awaryjne wyłączenie passkeyów i kodów (gdy stracisz wszystkie urządzenia). Ustaw w Coolify, wdróż, zaloguj się hasłem
-  // i od razu usuń tę zmienną. Stary plik zostaje jako kopia.
-  if (fs.existsSync(FILE)) fs.renameSync(FILE, `${FILE}.reset-${Date.now()}`);
-  console.warn('[Bezpieczeństwo] SECURITY_RESET=1 – passkeye i kody zostały wyłączone. Usuń tę zmienną w Coolify!');
+// Awaryjne wyłączenie passkeyów i kodów (gdy stracisz wszystkie urządzenia): ustaw SECURITY_RESET=1 w Coolify, wdróż,
+// zaloguj się hasłem i usuń zmienną. Działa tylko raz – zapomniana zmienna nie wyłączy zabezpieczeń przy kolejnym wdrożeniu.
+const RESET_MARK = path.join(DATA_DIR, '.security-reset-done');
+const wantReset = process.env.SECURITY_RESET === '1';
+if (!wantReset) fs.rmSync(RESET_MARK, { force: true });
+for (const f of fs.readdirSync(DATA_DIR)) if (f.startsWith('security.json.reset-')) fs.rmSync(path.join(DATA_DIR, f), { force: true }); // stare sekrety
+if (wantReset && !fs.existsSync(RESET_MARK)) {
+  fs.rmSync(FILE, { force: true });
+  fs.writeFileSync(RESET_MARK, new Date().toISOString(), { mode: 0o600 });
+  console.warn('[Bezpieczeństwo] SECURITY_RESET=1 – passkeye i kody zostały wyłączone (jednorazowo). Usuń tę zmienną w Coolify!');
 } else if (fs.existsSync(FILE)) {
   try { state = { ...emptyState(), ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch (e) {
     console.error('[Bezpieczeństwo] nie można odczytać security.json – logowanie tylko hasłem jest ZABLOKOWANE', e);
@@ -112,7 +117,9 @@ export function disableTotp() {
 }
 
 // ---------- Kody awaryjne ----------
-const hash = (s) => crypto.createHash('sha256').update(s).digest('hex');
+// Nowe kody: scrypt z solą. Starsze zapisane jako sam SHA-256 dalej działają.
+const slowHash = (s, salt) => crypto.scryptSync(s, salt, 32).toString('hex');
+const oldHash = (s) => crypto.createHash('sha256').update(s).digest('hex');
 function newRecoveryCodes() {
   const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
   const codes = Array.from({ length: 10 }, () => {
@@ -120,7 +127,8 @@ function newRecoveryCodes() {
     const s = [...b].map((x) => abc[x % abc.length]).join('');
     return `${s.slice(0, 4)}-${s.slice(4)}`;
   });
-  state.recovery = codes.map((c) => ({ h: hash(normCode(c)), used: false }));
+  const salt = crypto.randomBytes(16).toString('hex');
+  state.recovery = codes.map((c) => ({ h: slowHash(normCode(c), salt), salt, used: false }));
   return codes;
 }
 export function regenerateRecoveryCodes() {
@@ -138,22 +146,19 @@ export function verifySecondStep(input) {
     return null;
   }
   if (/^[a-z0-9]{8}$/.test(c)) {
-    const r = state.recovery.find((x) => !x.used && eq(x.h, hash(c)));
+    const bySalt = new Map(); // wszystkie kody mają wspólną sól, więc liczymy skrót raz
+    const h = (salt) => { if (!bySalt.has(salt)) bySalt.set(salt, salt ? slowHash(c, salt) : oldHash(c)); return bySalt.get(salt); };
+    const r = state.recovery.find((x) => !x.used && eq(x.h, h(x.salt || '')));
     if (r) { r.used = true; r.usedAt = Date.now(); save(); return 'recovery'; }
   }
   return null;
-}
-// Potwierdzenie ważnej zmiany w ustawieniach (gdy kody są włączone).
-export function verifyTotpOnly(input) {
-  if (!totpEnabled()) return true;
-  return verifySecondStep(input) !== null;
 }
 
 // ---------- Passkey (WebAuthn) ----------
 const challenges = new Map(); // id -> { challenge, kind, exp }
 setInterval(() => { const n = Date.now(); for (const [k, v] of challenges) if (v.exp < n) challenges.delete(k); }, 60_000).unref();
 function keepChallenge(challenge, kind) {
-  if (challenges.size > 500) challenges.clear(); // zabezpieczenie przed zalewem żądań
+  while (challenges.size >= 500) challenges.delete(challenges.keys().next().value); // zalew żądań: wypadają najstarsze
   const id = crypto.randomBytes(18).toString('base64url');
   challenges.set(id, { challenge, kind, exp: Date.now() + 5 * 60_000 });
   return id;

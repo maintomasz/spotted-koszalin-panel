@@ -2,3 +2,12 @@ node_modules
 data
 .env
 .git
+.env.*
+.claude
+data-lokalnie
+strona
+BACKUP*
+wtyczka-zapraszanie*
+*.tar
+*.zip
+*.sql

@@ -4,7 +4,10 @@
 //  3) otwarta rozmowa → wiadomość dopisuje się do rozmowy,
 //  4) ≤24 h po decyzji (opublikowane/odrzucone/…) → AI sprawdza: podziękowanie (cicho) / pytanie (rozmowa) / nowe zgłoszenie,
 //  5) w pozostałych przypadkach → nowe zgłoszenie do decyzji.
-import { db, insertSubmission, getSubmission, updateSubmission, markMidProcessed } from './db.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { erasedSince } from './guard.js';
+import { MEDIA_DIR, db, insertSubmission, getSubmission, updateSubmission, markMidProcessed } from './db.js';
 import { downloadImage, downloadVideo, getUserName } from './facebook.js';
 import { isPlainThanks } from './ai.js';
 import { logMessage, getThread, upsertThread, recentDecision, waitingSubmission, canSkipThanks, refreshAdTalk, sendAndLog, deleteEverythingAbout } from './threads.js';
@@ -31,9 +34,20 @@ const MERGE_WINDOW_MS = 10 * 60 * 1000;
 const LATE_PHOTO_MS = 60 * 60 * 1000;
 const AUTO_REJECT_FLAGS = ['auto_grupa', 'auto_leki'];
 
+// Limit plików od jednej osoby na dobę – ochrona przed zapchaniem dysku.
+const MAX_FILES_PER_DAY = 40;
+const filesToday = (psid) => db.prepare("SELECT COALESCE(SUM(json_array_length(attachments)), 0) AS n FROM messages WHERE sender_id = ? AND direction = 'in' AND created_at > ?")
+  .get(psid, Date.now() - 24 * 3600 * 1000).n;
+
 export async function handleWebhook(body) {
   if (body.object !== 'page') return;
   for (const entry of body.entry || []) {
+    // Zdarzenia innej strony pomijamy (tylko gdy w ustawieniach jest numer strony, a nie jej nazwa).
+    const page = String(process.env.FB_PAGE_ID || '').trim();
+    if (/^\d+$/.test(page) && String(entry.id) !== page) {
+      console.warn('[Webhook] pominięto zdarzenie innej strony');
+      continue;
+    }
     for (const ev of entry.messaging || []) {
       try {
         await handleMessagingEvent(ev);
@@ -48,12 +62,14 @@ async function handleMessagingEvent(ev) {
   const msg = ev.message;
   if (!msg || msg.is_echo) return; // echo = nasze własne odpowiedzi
   const psid = ev.sender?.id;
-  if (!psid || !msg.mid || !markMidProcessed(msg.mid)) return;
+  if (!/^\d+$/.test(String(psid || '')) || !msg.mid || !markMidProcessed(msg.mid)) return;
+  const startedAt = Date.now();
 
   const text = (msg.text || '').trim();
   if (text && DELETE_COMMANDS.includes(normalize(text))) return handleDeleteRequest(psid);
   const attachments = [];
   let hasVideo = false;
+  let files = filesToday(psid);
   for (const a of msg.attachments || []) {
     const url = a.payload?.url;
     if (a.type === 'image' && a.payload?.sticker_id) {
@@ -62,6 +78,7 @@ async function handleMessagingEvent(ev) {
     }
     if (a.type === 'image' && url) {
       try {
+        if (++files > MAX_FILES_PER_DAY) throw new Error('dzienny limit plików od jednej osoby');
         const saved = await downloadImage(url);
         attachments.push({ type: 'image', ...saved });
       } catch (err) {
@@ -70,6 +87,7 @@ async function handleMessagingEvent(ev) {
     } else if (a.type === 'video') {
       hasVideo = true;
       try {
+        if (++files > MAX_FILES_PER_DAY) throw new Error('dzienny limit plików od jednej osoby');
         const saved = await downloadVideo(url);
         attachments.push({ type: 'video', url, ...saved });
       } catch (err) {
@@ -83,6 +101,10 @@ async function handleMessagingEvent(ev) {
   if (!text && attachments.length === 0) return;
   // „ok” po ofercie wysłanej ze skrzynki Facebooka też ma trafić do moderatora.
   if (text && isPlainThanks(text)) await refreshAdTalk(psid);
+  if (erasedSince(psid, startedAt)) { // w trakcie pobierania ta osoba poprosiła o usunięcie danych
+    for (const a of attachments) if (a.file) fs.rmSync(path.join(MEDIA_DIR, path.basename(a.file)), { force: true });
+    return;
+  }
   routeIncoming({ psid, text, attachments, hasVideo, ts: ev.timestamp || Date.now() });
   // W tle: imię i link do rozmowy na Facebooku (do zakładki „Skrzynka”).
   refreshPersonFromFacebook(psid).catch(() => {});

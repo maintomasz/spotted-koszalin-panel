@@ -6,7 +6,8 @@ RUN npm ci --omit=dev
 COPY src ./src
 COPY public ./public
 COPY public-pages ./public-pages
-RUN mkdir -p /app/data && chown -R node:node /app
+# Aplikacja może pisać tylko do /app/data – własnego kodu nie nadpisze
+RUN mkdir -p /app/data && chown node:node /app/data
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

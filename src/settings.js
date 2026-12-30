@@ -298,7 +298,7 @@ export function getSettings() {
 export function saveSettings(patch) {
   const stmt = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
   for (const [k, v] of Object.entries(patch)) {
-    if (!(k in DEFAULT_SETTINGS)) continue;
+    if (!Object.hasOwn(DEFAULT_SETTINGS, k)) continue;
     stmt.run(k, k === 'presets' ? JSON.stringify(sanitizePresets(typeof v === 'string' ? JSON.parse(v) : v)) : String(v));
   }
   return getSettings();

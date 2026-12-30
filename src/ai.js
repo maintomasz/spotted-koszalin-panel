@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MEDIA_DIR } from './db.js';
 import { getPresets } from './settings.js';
+import { assertAiBudget, noteAiCost, clip } from './guard.js';
 
 // Lista szybkich odpowiedzi z wyzwalaczami – dla AI (id, nazwa, kiedy pasuje, akcja).
 function presetsForPrompt(settings) {
@@ -126,6 +127,7 @@ Odpowiadaj wyłącznie po polsku.`;
 
 let client;
 function getClient() {
+  assertAiBudget(); // każde pytanie do AI przechodzi tędy
   if (!client) client = new Anthropic();
   return client;
 }
@@ -171,7 +173,7 @@ export async function analyzeSubmission(sub, settings, history = []) {
     : '';
   content.push({
     type: 'text',
-    text: `${todayText()}\nOceń poniższą NOWĄ wiadomość wysłaną na skrzynkę strony. Liczba zdjęć: ${content.length}.${videoNote}${skipNote}${historyText}\n\n<wiadomosc_od_uzytkownika>\n${sub.original_text || '(brak tekstu)'}\n</wiadomosc_od_uzytkownika>`,
+    text: `${todayText()}\nOceń poniższą NOWĄ wiadomość wysłaną na skrzynkę strony. Liczba zdjęć: ${content.length}.${videoNote}${skipNote}${historyText}\n\n<wiadomosc_od_uzytkownika>\n${clip(sub.original_text) || '(brak tekstu)'}\n</wiadomosc_od_uzytkownika>`,
   });
 
   const { response, cost } = await ask({
@@ -261,7 +263,7 @@ export async function classifyFollowup({ newText, hasImages, decision, settings 
     max_tokens: 4000,
     system: `${FOLLOWUP_SYSTEM}\n\n${presetsForPrompt(settings)}`,
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: FOLLOWUP_SCHEMA } },
-    messages: [{ role: 'user', content: `${ctx}\n\nNOWA wiadomość${hasImages ? ' (zawiera też zdjęcia)' : ''}:\n<nowa>\n${newText || '(tylko załączniki)'}\n</nowa>` }],
+    messages: [{ role: 'user', content: `${ctx}\n\nNOWA wiadomość${hasImages ? ' (zawiera też zdjęcia)' : ''}:\n<nowa>\n${clip(newText) || '(tylko załączniki)'}\n</nowa>` }],
   });
   if (response.stop_reason === 'refusal') return { result: { kind: 'question', summary: 'AI nie oceniło – sprawdź sam.' }, cost };
   const textBlock = response.content.find((b) => b.type === 'text');
@@ -273,7 +275,9 @@ function estimateCost(response, model) {
   const [pin, pout, pcache] = PRICES[response.model] || PRICES[model] || [4, 20, 0.2];
   const u = response.usage || {};
   const input = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25;
-  return (input * pin + (u.cache_read_input_tokens || 0) * pcache + (u.output_tokens || 0) * pout) / 1e6;
+  const usd = (input * pin + (u.cache_read_input_tokens || 0) * pcache + (u.output_tokens || 0) * pout) / 1e6;
+  noteAiCost(usd);
+  return usd;
 }
 
 // ---- Tryb DEMO (bez klucza API): bardzo prosta ocena słownikowa, tylko do testów wyglądu panelu ----

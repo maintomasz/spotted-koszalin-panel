@@ -10,6 +10,7 @@ fs.mkdirSync(MEDIA_DIR, { recursive: true });
 export const db = new DatabaseSync(path.join(DATA_DIR, 'spotted.db'));
 db.exec(`
   PRAGMA journal_mode = WAL;
+  PRAGMA secure_delete = ON;                      -- usunięte dane nie zostają w pliku bazy
   CREATE TABLE IF NOT EXISTS submissions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source TEXT NOT NULL DEFAULT 'facebook',      -- facebook | test | demo

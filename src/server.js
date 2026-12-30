@@ -18,6 +18,7 @@ import { searchMailbox, personDetail, refreshPersonFromFacebook } from './mailbo
 import { logDecision, forgetDecision, getStats } from './stats.js';
 import { siteEnabled, listJobs, jobAction, updateJob, pendingJobsCount, startSitePolling } from './site.js';
 import * as sec from './security.js';
+import { revokeSession, sessionRevoked } from './guard.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -34,9 +35,12 @@ if (!ADMIN_PASSWORD) {
   console.warn('UWAGA: brak ADMIN_PASSWORD – lokalnie używam hasła „spotted”.');
 }
 const secretFile = path.join(DATA_DIR, '.session-secret');
-let SESSION_SECRET = process.env.SESSION_SECRET || (fs.existsSync(secretFile)
-  ? fs.readFileSync(secretFile, 'utf8')
-  : (() => { const s = crypto.randomBytes(32).toString('hex'); fs.writeFileSync(secretFile, s, { mode: 0o600 }); return s; })());
+const strongSecret = (s) => (s && s.trim().length >= 32 ? s : null);
+if (process.env.SESSION_SECRET && !strongSecret(process.env.SESSION_SECRET)) {
+  console.warn('UWAGA: SESSION_SECRET jest za krótki (min. 32 znaki) – używam losowego z pliku.');
+}
+const SESSION_SECRET = strongSecret(process.env.SESSION_SECRET) || (fs.existsSync(secretFile) && strongSecret(fs.readFileSync(secretFile, 'utf8'))
+  || (() => { const s = crypto.randomBytes(32).toString('hex'); fs.writeFileSync(secretFile, s, { mode: 0o600 }); return s; })());
 // „Wyloguj wszystkie urządzenia”: nowy losowy dodatek do sekretu unieważnia wszystkie stare ciasteczka.
 const epochFile = path.join(DATA_DIR, '.session-epoch');
 let SESSION_EPOCH = fs.existsSync(epochFile) ? fs.readFileSync(epochFile, 'utf8') : '';
@@ -44,36 +48,43 @@ function rotateSessions() {
   SESSION_EPOCH = crypto.randomBytes(16).toString('hex');
   fs.writeFileSync(epochFile, SESSION_EPOCH, { mode: 0o600 });
 }
-if (IS_PROD && ADMIN_PASSWORD.length < 14) {
-  console.warn('UWAGA: hasło ADMIN_PASSWORD jest krótkie (mniej niż 14 znaków) – ustaw dłuższe, losowe hasło.');
+if (IS_PROD && ADMIN_PASSWORD.length < 15) {
+  console.warn('UWAGA: hasło ADMIN_PASSWORD jest krótkie (mniej niż 15 znaków) – ustaw dłuższe, losowe hasło.');
 }
 
 const sign = (v) => crypto.createHmac('sha256', SESSION_SECRET + SESSION_EPOCH).update(v).digest('hex');
 // Zalogowane urządzenie (np. iPhone) pamięta logowanie przez 180 dni, a każde użycie panelu przedłuża ten czas.
 const SESSION_DAYS = 180;
-function makeToken(prefix = '', ms = SESSION_DAYS * 24 * 3600 * 1000) {
-  const exp = String(Date.now() + ms);
-  return `${prefix}${exp}.${sign(prefix + exp)}`;
+// Token: czas-identyfikator.podpis. Identyfikator zostaje ten sam przy przedłużaniu, więc „Wyloguj” unieważnia całą sesję.
+function makeToken(prefix = '', ms = SESSION_DAYS * 24 * 3600 * 1000, sid = crypto.randomBytes(12).toString('hex')) {
+  const body = `${Date.now() + ms}-${sid}`;
+  return `${prefix}${body}.${sign(prefix + body)}`;
 }
+const tokenId = (t) => { const body = String(t).split('.')[0]; return body.split('-')[1] || body; }; // starsze tokeny nie mają identyfikatora
 // Zwraca czas wygaśnięcia ważnego tokenu albo 0.
 function validToken(t, prefix = '') {
   if (!t || !t.startsWith(prefix)) return 0;
-  const [exp, sig] = t.slice(prefix.length).split('.');
-  if (!exp || !sig || sig.length !== 64) return 0;
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(sign(prefix + exp)))) return 0;
-  return Number(exp) > Date.now() ? Number(exp) : 0;
+  const [body, sig] = t.slice(prefix.length).split('.');
+  if (!/^\d{1,16}(-[0-9a-f]{24})?$/.test(body || '') || !/^[0-9a-f]{64}$/.test(sig || '')) return 0;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(sign(prefix + body)))) return 0;
+  const exp = Number(body.split('-')[0]);
+  return exp > Date.now() ? exp : 0;
 }
 const cookieFlags = `; Path=/; HttpOnly; SameSite=Strict${IS_PROD ? '; Secure' : ''}`;
-const sessionCookie = () => `sk_session=${makeToken()}${cookieFlags}; Max-Age=${SESSION_DAYS * 24 * 3600}`;
+const sessionCookie = (sid) => `sk_session=${makeToken('', undefined, sid)}${cookieFlags}; Max-Age=${SESSION_DAYS * 24 * 3600}`;
 function getCookie(req, name) {
   const m = (req.headers.cookie || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(name + '='));
-  return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
+  try { return m ? decodeURIComponent(m.slice(name.length + 1)) : null; } catch { return null; }
 }
 const requireAuth = (req, res, next) => {
-  const exp = validToken(getCookie(req, 'sk_session'));
-  if (exp) {
+  const token = getCookie(req, 'sk_session');
+  const exp = validToken(token);
+  if (exp && !sessionRevoked(tokenId(token))) {
     // Przedłużamy zapamiętanie, gdy od wydania minął tydzień.
-    if (exp - Date.now() < (SESSION_DAYS - 7) * 24 * 3600 * 1000) res.append('Set-Cookie', sessionCookie());
+    if (exp - Date.now() < (SESSION_DAYS - 7) * 24 * 3600 * 1000) {
+      const sid = tokenId(token);
+      res.append('Set-Cookie', sessionCookie(/^[0-9a-f]{24}$/.test(sid) ? sid : undefined));
+    }
     return next();
   }
   if (req.path.startsWith('/api/') || req.path.startsWith('/media/')) return res.status(401).json({ error: 'Zaloguj się' });
@@ -119,20 +130,25 @@ app.use((req, res, next) => {
   let host;
   try { host = new URL(origin).host; } catch { host = ''; }
   if (host && host === req.get('host')) return next();
-  console.warn(`[Bezpieczeństwo] odrzucono żądanie ${req.method} ${req.path} z obcej strony: ${origin}`);
+  console.warn(`[Bezpieczeństwo] odrzucono żądanie ${req.method} ${req.path} z obcej strony: ${origin.slice(0, 200)} (z ${req.ip})`);
   return res.status(403).json({ error: 'Żądanie z obcej strony zostało zablokowane.' });
 });
 
+// Porównanie w stałym czasie (skróty mają równą długość, więc czas nic nie zdradza).
+const sha = (v) => crypto.createHash('sha256').update(String(v ?? '')).digest();
+const sameSecret = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
+
 // ---------- Webhook Facebooka (publiczny) ----------
 app.get('/webhook', (req, res) => {
-  const ok = req.query['hub.mode'] === 'subscribe' && process.env.FB_VERIFY_TOKEN
-    && req.query['hub.verify_token'] === process.env.FB_VERIFY_TOKEN;
-  if (ok) return res.status(200).type('text/plain').send(String(req.query['hub.challenge'] ?? ''));
+  const challenge = String(req.query['hub.challenge'] ?? '');
+  const ok = req.query['hub.mode'] === 'subscribe' && process.env.FB_VERIFY_TOKEN && /^\d{1,40}$/.test(challenge)
+    && sameSecret(req.query['hub.verify_token'], process.env.FB_VERIFY_TOKEN);
+  if (ok) return res.status(200).type('text/plain').send(challenge);
   return res.sendStatus(403);
 });
 app.post('/webhook', express.raw({ type: '*/*', limit: '5mb' }), (req, res) => {
   if (!verifySignature(req.body, req.get('x-hub-signature-256'))) {
-    console.warn('[Webhook] odrzucono – zły podpis');
+    console.warn(`[Webhook] odrzucono – zły podpis (z ${req.ip})`);
     return res.sendStatus(403);
   }
   res.sendStatus(200); // Facebook wymaga szybkiej odpowiedzi, przetwarzamy po fakcie
@@ -167,13 +183,26 @@ const LOGIN_MAX_GLOBAL = 50;
 const loginFails = new Map(); // ip -> { count, first, blockedUntil }
 let globalFails = [];
 let globalBlockedUntil = 0;
-function loginBlocked(ip) {
+// IPv6: jeden dom ma całą podsieć /64, więc liczymy ją jako jeden adres.
+function ipKey(ip) {
+  const s = String(ip || '');
+  if (!s.includes(':') || s.includes('.')) return s;
+  const [head, tail] = s.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const full = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${full.slice(0, 4).map((x) => parseInt(x || '0', 16).toString(16)).join(':')}::/64`;
+}
+// Passkeya nie da się zgadnąć, więc wspólna blokada (atak na hasło z wielu adresów) go nie dotyczy.
+function loginBlocked(rawIp, { passkey = false } = {}) {
+  const ip = ipKey(rawIp);
   const now = Date.now();
-  if (globalBlockedUntil > now) return globalBlockedUntil;
+  if (!passkey && globalBlockedUntil > now) return globalBlockedUntil;
   const f = loginFails.get(ip);
   return f?.blockedUntil > now ? f.blockedUntil : 0;
 }
-function noteLoginFail(ip, what = 'błędne hasło') {
+function noteLoginFail(rawIp, what = 'błędne hasło') {
+  const ip = ipKey(rawIp);
   const now = Date.now();
   let f = loginFails.get(ip);
   if (!f || now - f.first > LOGIN_WINDOW_MS) f = { count: 0, first: now, blockedUntil: 0 };
@@ -197,10 +226,9 @@ setInterval(() => {
 const LOGIN_HTML = fs.readFileSync(path.join(here, '..', 'public', 'login.html'), 'utf8');
 const LOGIN_ERRORS = {
   blocked: 'Za dużo nieudanych prób. Spróbuj ponownie za 15 minut.',
-  1: 'Nieprawidłowe hasło.',
+  1: 'Nie udało się zalogować. Sprawdź hasło, a jeśli masz passkey – użyj przycisku „Zaloguj passkeyem”.',
   code: 'Nieprawidłowy kod.',
   expired: 'Minęło za dużo czasu – wpisz hasło jeszcze raz.',
-  passkey_only: 'Hasło jest poprawne, ale panel wymaga passkeya. Użyj przycisku „Zaloguj passkeyem”.',
 };
 // Adres panelu do sprawdzania passkeyów. Na serwerze stały; lokalnie z adresu w przeglądarce.
 const PANEL_ORIGIN = process.env.PANEL_ORIGIN || (IS_PROD ? 'https://panel.spottedkoszalin.pl' : '');
@@ -209,7 +237,7 @@ function rp(req) {
   return { origin, rpID: new URL(origin).hostname };
 }
 function loggedIn(req, res, how) {
-  loginFails.delete(req.ip);
+  loginFails.delete(ipKey(req.ip));
   console.log(`[Bezpieczeństwo] zalogowano z ${req.ip} (${how})`);
   res.append('Set-Cookie', sessionCookie());
   res.append('Set-Cookie', `sk_pre=${cookieFlags}; Max-Age=0`);
@@ -227,11 +255,9 @@ app.get('/login', (req, res) => {
 app.post('/login', express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
   const ip = req.ip;
   if (loginBlocked(ip)) return res.redirect('/login?error=blocked');
-  // Porównujemy skróty – stała długość, czas nie zdradza długości hasła.
-  const given = crypto.createHash('sha256').update(String(req.body.password || '')).digest();
-  const real = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest();
-  const ok = crypto.timingSafeEqual(given, real);
-  if (!ok) {
+  const ok = sameSecret(req.body?.password, ADMIN_PASSWORD);
+  // Gdy panel wymaga passkeya, dobre hasło wygląda z zewnątrz tak samo jak złe – nie potwierdzamy trafienia.
+  if (!ok || (!sec.totpEnabled() && sec.secondFactorRequired())) {
     noteLoginFail(ip);
     await new Promise((r) => setTimeout(r, 1000));
     return res.redirect(loginBlocked(ip) ? '/login?error=blocked' : '/login?error=1');
@@ -240,10 +266,6 @@ app.post('/login', express.urlencoded({ extended: false, limit: '2kb' }), async 
     res.append('Set-Cookie', `sk_pre=${makeToken(PRE, 5 * 60_000)}${cookieFlags}; Max-Age=300`);
     return res.redirect('/login?step=code');
   }
-  if (sec.secondFactorRequired()) {
-    console.warn(`[Bezpieczeństwo] poprawne hasło z ${ip}, ale panel wymaga passkeya`);
-    return res.redirect('/login?error=passkey_only');
-  }
   loggedIn(req, res, 'hasło');
   res.redirect('/');
 });
@@ -251,7 +273,7 @@ app.post('/login/code', express.urlencoded({ extended: false, limit: '2kb' }), a
   const ip = req.ip;
   if (loginBlocked(ip)) return res.redirect('/login?error=blocked');
   if (!validToken(getCookie(req, 'sk_pre'), PRE)) return res.redirect('/login?error=expired');
-  const how = sec.verifySecondStep(req.body.code);
+  const how = sec.verifySecondStep(req.body?.code);
   if (!how) {
     noteLoginFail(ip, 'błędny kod');
     await new Promise((r) => setTimeout(r, 1000));
@@ -261,14 +283,22 @@ app.post('/login/code', express.urlencoded({ extended: false, limit: '2kb' }), a
   loggedIn(req, res, how === 'recovery' ? 'hasło + kod awaryjny' : 'hasło + kod');
   res.redirect('/');
 });
+const passkeyAsks = new Map(); // adres -> { n, since } – najwyżej 20 próśb na minutę
 app.post('/login/passkey/options', async (req, res) => {
-  if (loginBlocked(req.ip)) return res.status(429).json({ error: LOGIN_ERRORS.blocked });
+  const k = ipKey(req.ip);
+  let q = passkeyAsks.get(k);
+  if (!q || Date.now() - q.since > 60_000) q = { n: 0, since: Date.now() };
+  q.n += 1;
+  passkeyAsks.set(k, q);
+  if (passkeyAsks.size > 5000) passkeyAsks.clear();
+  if (q.n > 20) return res.status(429).json({ error: 'Za dużo prób – poczekaj minutę.' });
+  if (loginBlocked(req.ip, { passkey: true })) return res.status(429).json({ error: LOGIN_ERRORS.blocked });
   if (!sec.hasPasskeys()) return res.status(400).json({ error: 'Nie dodano jeszcze żadnego passkeya. Zaloguj się hasłem i dodaj go w Ustawieniach.' });
   res.set('Cache-Control', 'no-store').json(await sec.passkeyLoginOptions(rp(req).rpID));
 });
 app.post('/login/passkey', express.json({ limit: '20kb' }), async (req, res) => {
   const ip = req.ip;
-  if (loginBlocked(ip)) return res.status(429).json({ error: LOGIN_ERRORS.blocked });
+  if (loginBlocked(ip, { passkey: true })) return res.status(429).json({ error: LOGIN_ERRORS.blocked });
   try {
     const name = await sec.passkeyLoginVerify({ response: req.body?.response, challengeId: req.body?.challengeId, ...rp(req) });
     loggedIn(req, res, `passkey „${name}”`);
@@ -278,7 +308,10 @@ app.post('/login/passkey', express.json({ limit: '20kb' }), async (req, res) => 
     res.status(400).json({ error: e.message || 'Nie udało się zalogować passkeyem.' });
   }
 });
-app.post('/logout', (_req, res) => {
+app.post('/logout', (req, res) => {
+  const token = getCookie(req, 'sk_session');
+  const exp = validToken(token);
+  if (exp) revokeSession(tokenId(token), exp); // skopiowane ciasteczko też przestaje działać
   res.setHeader('Set-Cookie', `sk_session=${cookieFlags}; Max-Age=0`);
   res.redirect('/login');
 });
@@ -293,12 +326,22 @@ app.post('/logout-all', (req, res) => {
   res.redirect('/login');
 });
 app.use(express.json({ limit: '40mb' }));
+// Dane z /api zawsze świeże i nigdy w pamięci przeglądarki (także sekret i kody awaryjne).
+app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 // ---------- Ustawienia bezpieczeństwa: passkey i kody ----------
-// Ważne zmiany wymagają kodu z aplikacji (gdy kody są włączone) – sama skradziona sesja nie wystarczy.
-const needCode = (req, res) => {
-  if (sec.verifyTotpOnly(req.body?.code)) return false;
-  res.status(403).json({ error: 'Podaj aktualny kod z aplikacji „Hasła” (albo kod awaryjny).', needCode: true });
+// Każda zmiana zabezpieczeń wymaga potwierdzenia: kodu z aplikacji, a gdy kody są wyłączone – hasła do panelu.
+// Sama skradziona sesja (odblokowany telefon, skopiowane ciasteczko) nie wystarczy. Limit prób jak przy logowaniu.
+const needCode = async (req, res) => {
+  if (loginBlocked(req.ip, { passkey: true })) { res.status(429).json({ error: LOGIN_ERRORS.blocked }); return true; }
+  const totp = sec.totpEnabled();
+  const given = String((totp ? req.body?.code : req.body?.password) || '');
+  if (given && (totp ? sec.verifySecondStep(given) : sameSecret(given, ADMIN_PASSWORD))) return false;
+  if (given) {
+    noteLoginFail(req.ip, totp ? 'błędny kod w ustawieniach' : 'błędne hasło w ustawieniach');
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  res.status(403).json({ error: totp ? 'Podaj aktualny kod z aplikacji „Hasła” (albo kod awaryjny).' : 'Podaj hasło do panelu, żeby zmienić zabezpieczenia.', needCode: true });
   return true;
 };
 // Po włączeniu nowego zabezpieczenia wylogowujemy wszystkie inne urządzenia, to zostaje zalogowane.
@@ -308,8 +351,9 @@ function kickOthers(req, res) {
   console.warn(`[Bezpieczeństwo] zmiana zabezpieczeń z ${req.ip} – inne urządzenia wylogowane`);
 }
 app.get('/api/security', (_req, res) => res.json(sec.summary()));
-app.post('/api/security/totp/setup', async (_req, res) => {
+app.post('/api/security/totp/setup', async (req, res) => {
   if (sec.totpEnabled()) return res.status(400).json({ error: 'Kody są już włączone.' });
+  if (await needCode(req, res)) return;
   res.json(await sec.startTotpSetup());
 });
 app.post('/api/security/totp/enable', (req, res) => {
@@ -320,19 +364,21 @@ app.post('/api/security/totp/enable', (req, res) => {
     res.json({ ok: true, recoveryCodes: codes });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
-app.post('/api/security/totp/disable', (req, res) => {
-  if (needCode(req, res)) return;
+app.post('/api/security/totp/disable', async (req, res) => {
+  if (await needCode(req, res)) return;
   sec.disableTotp();
+  kickOthers(req, res);
   console.warn(`[Bezpieczeństwo] wyłączono kody z aplikacji (z ${req.ip})`);
   res.json({ ok: true });
 });
-app.post('/api/security/recovery', (req, res) => {
+app.post('/api/security/recovery', async (req, res) => {
   if (!sec.totpEnabled()) return res.status(400).json({ error: 'Najpierw włącz kody z aplikacji.' });
-  if (needCode(req, res)) return;
+  if (await needCode(req, res)) return;
+  console.warn(`[Bezpieczeństwo] nowe kody awaryjne (z ${req.ip})`);
   res.json({ recoveryCodes: sec.regenerateRecoveryCodes() });
 });
 app.post('/api/security/passkey/options', async (req, res) => {
-  if (needCode(req, res)) return;
+  if (await needCode(req, res)) return;
   res.json(await sec.passkeyRegisterOptions(rp(req).rpID));
 });
 app.post('/api/security/passkey', async (req, res) => {
@@ -343,15 +389,14 @@ app.post('/api/security/passkey', async (req, res) => {
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e.message || 'Nie udało się dodać passkeya.' }); }
 });
-app.post('/api/security/passkey/:id/delete', (req, res) => {
-  if (needCode(req, res)) return;
+app.post('/api/security/passkey/:id/delete', async (req, res) => {
+  if (await needCode(req, res)) return;
   try { sec.removePasskey(req.params.id); } catch (e) { return res.status(404).json({ error: e.message }); }
+  kickOthers(req, res);
   console.warn(`[Bezpieczeństwo] usunięto passkey (z ${req.ip})`);
   res.json({ ok: true });
 });
-// Listy i dane z /api zawsze świeże – przeglądarka nie może podsuwać starej wersji (np. bez imion).
-app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-app.use('/media', express.static(MEDIA_DIR, { maxAge: '7d' }));
+app.use('/media', express.static(MEDIA_DIR, { setHeaders: (res) => res.set('Cache-Control', 'private, max-age=3600') }));
 app.use(express.static(path.join(here, '..', 'public'), { setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 
 const LISTS = {
@@ -626,7 +671,10 @@ const settingsForClient = () => { const s = getSettings(); return { ...s, preset
 app.get('/api/settings', (_req, res) => res.json(settingsForClient()));
 app.put('/api/settings', (req, res) => {
   try {
-    saveSettings(req.body || {});
+    const before = getSettings();
+    const after = saveSettings(req.body || {});
+    const changed = Object.keys(after).filter((k) => before[k] !== after[k]);
+    if (changed.length) console.warn(`[Bezpieczeństwo] zmieniono ustawienia: ${changed.join(', ')} (z ${req.ip})`);
   } catch (err) {
     return res.status(400).json({ error: 'Nie zapisano: ' + err.message });
   }
@@ -721,7 +769,8 @@ app.post('/api/threads/:psid/to-post', (req, res) => {
     const ai = { ...(linked.ai_result || {}), verdict: 'manual_check' };
     updateSubmission(id, { status: 'new', ai_result: ai, decided_at: null });
   } else {
-    const since = linked ? Math.max(linked.decided_at || 0, linked.published_at || 0, linked.status === 'new' ? linked.last_user_message_at : 0) : 0;
+    const since = linked ? Math.max(linked.decided_at || 0, linked.published_at || 0, linked.status === 'new' ? linked.last_user_message_at : 0)
+      : (t.last_in_at || Date.now()) - 24 * 3600 * 1000; // bez powiązanego zgłoszenia: tylko ostatnia doba rozmowy
     const msgs = db.prepare("SELECT * FROM messages WHERE sender_id = ? AND direction = 'in' AND created_at > ? ORDER BY created_at")
       .all(t.sender_id, since).map((m) => ({ ...m, attachments: JSON.parse(m.attachments || '[]') }));
     if (!msgs.length) return res.status(400).json({ error: 'Brak nowych wiadomości od tej osoby.' });
@@ -730,6 +779,8 @@ app.post('/api/threads/:psid/to-post', (req, res) => {
       psid: t.sender_id, text: msgs.map((m) => m.text).filter(Boolean).join('\n\n'), attachments: atts,
       hasVideo: atts.some((a) => a.type === 'video'), ts: msgs[msgs.length - 1].created_at, senderName: t.sender_name,
     });
+    // Decyzję o tym poście podejmuje człowiek, nie automat.
+    updateSubmission(id, { ai_status: 'done', ai_result: { verdict: 'manual_check', category: 'inne', summary: 'Przeniesione z Rozmów – zdecyduj ręcznie.', issues: [], suggested_text: '', image_notes: [], commercial_reason: '', suggested_preset: '' } });
   }
   upsertThread(t.sender_id, { state: 'closed', submission_id: id });
   res.json({ ok: true, id });
@@ -763,7 +814,7 @@ app.post('/api/submissions/:id/redact', async (req, res) => {
   const origMime = f.att.origMime || f.att.mime;
   // Poprzednia zakryta wersja (nie oryginał) nie jest już potrzebna.
   if (f.att.orig && f.att.file !== f.att.orig) fs.rmSync(path.join(MEDIA_DIR, path.basename(f.att.file)), { force: true });
-  f.atts[f.i] = { ...f.att, file: saved.file, mime: 'image/jpeg', orig, origMime, redacted: true, boxes: req.body.boxes || [] };
+  f.atts[f.i] = { ...f.att, file: saved.file, mime: 'image/jpeg', orig, origMime, redacted: true, boxes };
   updateSubmission(sub.id, { attachments: f.atts });
   res.json({ ok: true, file: saved.file });
 });
@@ -789,6 +840,7 @@ app.post('/api/submissions/:id/edit-published', async (req, res) => {
   try {
     if (fbEnabled() && !String(sub.fb_post_id).startsWith('DEMO')) await editPost(sub.fb_post_id, text);
     updateSubmission(sub.id, { final_text: text });
+    console.warn(`[Bezpieczeństwo] poprawiono opublikowany post #${sub.id} (z ${req.ip})`);
     if (sub.sender_id) logMessage({ senderId: sub.sender_id, submissionId: sub.id, direction: 'out', kind: 'system', text: `✏️ Poprawiono opublikowany post:\n${text}` });
     res.json({ ok: true });
   } catch (err) {
@@ -802,6 +854,7 @@ app.post('/api/submissions/:id/delete-published', async (req, res) => {
   if (!sub) return;
   try {
     if (fbEnabled() && sub.fb_post_id && !String(sub.fb_post_id).startsWith('DEMO')) await deletePost(sub.fb_post_id);
+    console.warn(`[Bezpieczeństwo] usunięto opublikowany post #${sub.id} (z ${req.ip})`);
     const flags = [...String(sub.flags || '').split(',').filter(Boolean), 'deleted'].join(',');
     updateSubmission(sub.id, { status: 'rejected', decided_at: Date.now(), flags, reply_sent: 'usunięto z Facebooka' });
     if (sub.sender_id) logMessage({ senderId: sub.sender_id, submissionId: sub.id, direction: 'out', kind: 'system', text: '🗑 Post usunięty z Facebooka przez moderatora.' });
@@ -843,9 +896,10 @@ app.get('/api/fb-check', async (_req, res) => {
   try { res.json(await diagnose()); } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.post('/api/demo-seed', (_req, res) => res.json({ ok: true, added: seedDemo() }));
+if (!IS_PROD) app.post('/api/demo-seed', (_req, res) => res.json({ ok: true, added: seedDemo() }));
 
-app.listen(PORT, () => {
+// Lokalnie panel widać tylko na tym komputerze (HOST=0.0.0.0 otwiera go w sieci domowej).
+app.listen({ port: PORT, host: process.env.HOST || (IS_PROD ? undefined : '127.0.0.1') }, () => {
   console.log(`Panel Spotted Koszalin działa: http://localhost:${PORT}`);
   console.log(`Facebook: ${fbEnabled() ? 'podłączony' : 'NIE podłączony (tryb demo)'} | AI: ${aiEnabled() ? AI_MODEL : 'brak klucza (tryb demo)'}`);
   startWorkers();

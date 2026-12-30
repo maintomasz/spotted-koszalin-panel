@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, MEDIA_DIR, getSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
+import { noteErased } from './guard.js';
 import { sendMessage, sendImage, fbEnabled, getPageReplies } from './facebook.js';
 
 const DAY = 24 * 3600 * 1000;
@@ -137,6 +138,7 @@ export function deleteMessagesWhere(whereSql, ...params) {
 
 // RODO: wszystko o danej osobie – zgłoszenia, historia, wątek, zdjęcia.
 export function deleteEverythingAbout(senderId) {
+  noteErased(senderId); // sam skrót na 7 dni: automat nic od tej osoby nie puści, a rzeczy w toku się zatrzymają
   const n = deleteSubmissionsWhere('sender_id = ?', senderId);
   deleteMessagesWhere('sender_id = ?', senderId);
   db.prepare('DELETE FROM threads WHERE sender_id = ?').run(senderId);
