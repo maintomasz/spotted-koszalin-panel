@@ -949,7 +949,7 @@ function renderPosts(lists) {
     body = `<div class="card auto-head">
         <label class="switch-row"><input type="checkbox" id="autoToggle" ${autoOn ? 'checked' : ''}>
           <span><b>${autoOn ? '🟢 Automat WŁĄCZONY' : '🔴 Automat WYŁĄCZONY'}</b></span></label>
-        <details class="stat"><summary>Co robi automat?</summary>AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Osobom szukającym pracy i ogłoszeniom „kupię / sprzedam / oddam” samo odpisuje szablonem „Do grupy”, a prośby o leki odrzuca szablonem „Leki” (jeśli masz go w Ustawieniach). Każdy post do publikacji czeka w kolejce min. 15 min – możesz go wstrzymać albo usunąć już po publikacji.</details></div>`
+        <details class="stat"><summary>Co robi automat?</summary>AI samo publikuje tylko bardzo bezpieczne posty: sam tekst (bez zdjęć i wideo), proste pytania, polecenia, pilna pomoc, szukanie towarzystwa, zgubione/znalezione, podziękowania – po dwóch niezależnych ocenach AI. Osobom szukającym pracy i ogłoszeniom „kupię / sprzedam / oddam” samo odpisuje szablonem „Do grupy”, a prośby o leki odrzuca szablonem „Leki” (jeśli masz go w Ustawieniach). Gdy wyślesz komuś „Reklama”, a ta osoba odpisze krótko „tak” albo poprosi o cennik, automat sam wyśle szablon „Cennik”; innych jej wiadomości nie ocenia przez 48 godzin. Każdy post do publikacji czeka w kolejce min. 15 min – możesz go wstrzymać albo usunąć już po publikacji.</details></div>`
       + section(...{
         closed: ['closed', '⛔ ODRZUCONE – nie poszły na stronę', items, 'Brak odrzuconych.'],
         rejected_auto: ['closed', '🤖 ODRZUCIŁ AUTOMAT', items, 'Automat jeszcze nic nie odrzucił.'],
@@ -1020,7 +1020,7 @@ function listCard(s) {
   const has = (f) => flags.includes(f);
   const st = s.status;
   const text = ['queued', 'publishing', 'published', 'failed'].includes(st) || has('deleted') ? (s.final_text || s.original_text) : s.original_text;
-  const byAuto = has('auto') || has('auto_grupa') || has('auto_leki');
+  const byAuto = has('auto') || has('auto_grupa') || has('auto_leki') || has('auto_cennik');
   const RESTORE = '<button class="btn" data-act="restore">↩︎ Przywróć do decyzji</button>';
   let what, when = s.decided_at, extra = '', actions = RESTORE;
   if (st === 'queued' || st === 'publishing') {
@@ -1038,6 +1038,7 @@ function listCard(s) {
     what = '↩︎ Czeka w „Do decyzji”'; when = null; actions = '';
   } else if (has('deleted')) what = '🗑 Usunięty z Facebooka';
   else if (has('auto_leki')) what = '💊 Odrzucony – leki';
+  else if (has('auto_cennik')) what = '💰 Wysłany cennik';
   else if (has('auto_grupa')) what = '👥 Odesłany na grupę';
   else what = { rejected: '⛔ Odrzucony', handled: '✔️ Obsłużony ręcznie', commercial: '💰 Uznany za reklamę', conversation: '💬 Potraktowany jako rozmowa' }[st] || st;
   if (s.reply_sent && !has('deleted')) extra += `<span>Wiadomość: ${esc(s.reply_sent)}</span>`;

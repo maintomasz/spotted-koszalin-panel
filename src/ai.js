@@ -227,6 +227,21 @@ export function isPlainThanks(text) {
   return words.every((w) => THANKS_WORDS.has(w));
 }
 
+// Krótka zgoda albo prośba o cennik po ofercie reklamy („Tak”, „Poproszę o cennik”, „Jestem zainteresowany”, „Ile to kosztuje?”).
+// Bez AI i ostrożnie: każde słowo musi być z listy, więc „nie…”, pytania o szczegóły i nowe posty zostają dla moderatora.
+const PRICE_ASK = /^(cennik\w*|cen[aeyę]?|ceny|koszt\w*|ile|wycen\w*|ofert\w*)$/;
+const PRICE_YES = /^(tak|poprosz\w*|prosz[ea]|prosimy|prosic|chetni?[eya]?|chce|chcemy|chcial(bym|abym)|zainteresowan[yaei]|podes[lł]\w*|przes[lł]\w*|wys[lł]\w*|przysl\w*|interesuje)$/;
+const PRICE_FILL = /^(hej|czesc|witam|dzien|dobry|dobry?wieczor|wieczor|siema|ok|okej|oki|super|jasne|pewnie|oczywiscie|jestem|jestesmy|bardzo|bylbym|bylabym|byl|byla|bym|moge|moglbym|moglabym|mozecie|mozna|moze|o|w|i|to|za|a|z|sie|mi|mnie|nam|wam|was|wasz\w*|panstwa|takim|razie|zapozna\w*|jaki|jaka|jakie|jest|sa|reklam\w*|podanie|podac|dzieki|dziekuje|dziekujemy|pozdrawiam|wynosi|taka|taki)$/;
+const PRICE_ITEM = /^(post\w*|publikacj\w*|ogloszeni\w*|stories|relacj\w*)$/;
+export function wantsPriceList(text) {
+  const words = String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l')
+    .replace(/[:;]-?[)d]/g, ' ').replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D.,!?"„”()\-]/gu, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length || words.length > 14) return false;
+  const asks = words.some((w) => PRICE_ASK.test(w));
+  return (asks || words.some((w) => PRICE_YES.test(w)))
+    && words.every((w) => PRICE_ASK.test(w) || PRICE_YES.test(w) || PRICE_FILL.test(w) || (asks && PRICE_ITEM.test(w)));
+}
+
 export async function classifyFollowup({ newText, hasImages, decision, settings }) {
   if (!aiEnabled()) {
     const t = (newText || '').toLowerCase().trim();

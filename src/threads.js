@@ -48,11 +48,12 @@ export function canSkipThanks(senderId) {
   return !db.prepare("SELECT 1 FROM messages WHERE sender_id = ? AND direction = 'out' AND kind = 'reply' AND created_at > ? LIMIT 1").get(senderId, since);
 }
 
-// Rozmowa o reklamie: dopóki trwa, wiadomości tej osoby nie ocenia AI, a automat nic jej nie odsyła – czeka na moderatora.
-//  • 7 dni od odpowiedzi moderatora o reklamie (szablon Reklama/Cennik, ręczna odpowiedź z panelu albo ze skrzynki Facebooka),
-//  • 7 dni od oznaczenia jako reklama,
+// Rozmowa o reklamie: dopóki trwa, wiadomości tej osoby nie ocenia AI, a automat nic jej nie odsyła – czeka na moderatora
+// (wyjątek: krótka prośba o cennik po ofercie – runPriceList w scheduler.js).
+//  • 48 h od odpowiedzi moderatora o reklamie (szablon Reklama/Cennik, ręczna odpowiedź z panelu albo ze skrzynki Facebooka),
+//  • 48 h od oznaczenia jako reklama,
 //  • 48 h od wiadomości, którą AI uznało za reklamę albo pytanie o reklamę (chyba że moderator ją opublikował).
-const AD_TALK_MS = 7 * DAY;
+const AD_TALK_MS = 2 * DAY;
 const AD_WORDS = /reklam|cennik|komercyjn|sponsorowan|stories|faktur|\d\s*(zł|pln)(?![a-ząćęłńóśźż])/i;
 export const isAdReply = (text) => AD_WORDS.test(text || '');
 export function sentAdRecently(senderId, exceptId = 0) {

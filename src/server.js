@@ -398,7 +398,7 @@ app.get('/api/daily', (_req, res) => {
     const done = byDay.get(dayFmt.format(r.decided_at));
     if (!done) continue;
     done.processed++;
-    if (String(r.flags || '').split(',').some((f) => ['auto', 'auto_grupa', 'auto_leki'].includes(f))) done.auto++;
+    if (String(r.flags || '').split(',').some((f) => ['auto', 'auto_grupa', 'auto_leki', 'auto_cennik'].includes(f))) done.auto++;
   }
   res.json(days);
 });
@@ -583,7 +583,7 @@ app.post('/api/submissions/:id/preset', async (req, res) => {
 app.post('/api/submissions/:id/restore', (req, res) => {
   const sub = load(req, res, ['queued', 'rejected', 'handled', 'commercial', 'failed', 'conversation']);
   if (!sub) return;
-  const flags = String(sub.flags || '').split(',').filter(Boolean).map((f) => (['auto', 'auto_grupa', 'auto_leki'].includes(f) ? `${f}_stopped` : f)).join(',');
+  const flags = String(sub.flags || '').split(',').filter(Boolean).map((f) => (['auto', 'auto_grupa', 'auto_leki', 'auto_cennik'].includes(f) ? `${f}_stopped` : f)).join(',');
   // Przywrócenie nigdy nie uruchamia AI: gotowa ocena zostaje, a nieoceniona karta czeka na decyzję bez niej (jest „Oceń ponownie”).
   const ai = sub.ai_status === 'pending' ? { ai_status: 'skipped' } : {};
   updateSubmission(sub.id, { status: 'new', scheduled_at: null, flags, ...ai });

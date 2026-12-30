@@ -1,9 +1,9 @@
 // Kolejka: ocena AI w tle + publikowanie zatwierdzonych postów w odstępach czasu.
 import { db, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
 import { getSettings, fillPublishedTemplate, migrateSettings, getPresets } from './settings.js';
-import { analyzeSubmission, classifyFollowup, isPlainThanks, autoPublishCheck } from './ai.js';
-import { fbEnabled, publishPost, getPermalink, getUserName } from './facebook.js';
-import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, sentAdRecently, refreshAdTalk, deleteMessagesWhere } from './threads.js';
+import { analyzeSubmission, classifyFollowup, isPlainThanks, wantsPriceList, autoPublishCheck } from './ai.js';
+import { fbEnabled, publishPost, getPermalink, getPageReplies, getUserName } from './facebook.js';
+import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, sentAdRecently, refreshAdTalk, isAdReply, deleteMessagesWhere } from './threads.js';
 import { createSubmission } from './inbox.js';
 
 const MIN = 60 * 1000;
@@ -163,6 +163,57 @@ export function reflowFrom(urgentId) {
     const at = Math.max(it.scheduled_at, slot);
     if (at !== it.scheduled_at) updateSubmission(it.id, { scheduled_at: at });
     slot = at + interval;
+  }
+}
+
+// ---------- Cennik z automatu ----------
+// Moderator wysłał „Reklama”, a klient odpisał krótko „tak” / „poproszę cennik” → automat wysyła szablon „Cennik”, tak jak przycisk.
+const OFFER_KINDS = ['preset_reklama', 'auto_commercial'];
+const PRICE_WAIT_MS = Number(process.env.PRICE_WAIT_SECONDS || 30) * 1000; // chwila ciszy, bo ludzie piszą na raty
+const priceSkipped = new Set(); // karty, których automat nie obsłużył – zostają dla moderatora
+let priceBusy = false;
+async function runPriceList() {
+  if (priceBusy) return;
+  priceBusy = true;
+  try {
+    const settings = getSettings();
+    const preset = getPresets(settings).find((p) => p.id === 'cennik');
+    if (settings.auto_publish !== '1' || !preset?.text?.trim()) return;
+    const now = Date.now();
+    const rows = db.prepare(`SELECT id FROM submissions WHERE status = 'new' AND ai_status = 'pending' AND source = 'facebook'
+      AND sender_id IS NOT NULL AND updated_at < ? AND last_user_message_at > ?`).all(now - PRICE_WAIT_MS, now - 23 * 3600 * 1000);
+    for (const { id } of rows) {
+      const sub = getSubmission(id);
+      const key = `${id}:${sub.updated_at}`;
+      if (priceSkipped.has(key) || sub.has_video || (sub.attachments || []).length || !wantsPriceList(sub.original_text)) continue;
+      // Ostatnie, co ta osoba od nas dostała, to oferta reklamy sprzed najwyżej 7 dni (więc cennika jeszcze nie ma).
+      const last = db.prepare("SELECT kind, created_at FROM messages WHERE sender_id = ? AND direction = 'out' AND kind != 'system' ORDER BY created_at DESC, id DESC LIMIT 1").get(sub.sender_id);
+      if (!last || !OFFER_KINDS.includes(last.kind) || last.created_at < now - 7 * 24 * 3600 * 1000) { priceSkipped.add(key); continue; }
+      let claimed = false;
+      try {
+        // Moderator pisał po ofercie sam ze skrzynki Facebooka → „tak” może dotyczyć czegoś innego.
+        // (Po wiadomości klienta liczą się tylko odpowiedzi o reklamie – autoresponder Facebooka nie blokuje.)
+        const replies = fbEnabled() ? await getPageReplies(sub.sender_id) : [];
+        if (replies.some((m) => m.at > last.created_at + 5000 && (m.at < sub.created_at || isAdReply(m.text)))) { priceSkipped.add(key); continue; }
+        const fresh = getSubmission(id);
+        if (!fresh || fresh.status !== 'new' || fresh.updated_at !== sub.updated_at) continue;
+        updateSubmission(id, { status: 'conversation', decided_at: Date.now(), ai_status: 'skipped' }); // zajęte – przycisk w panelu nie wyśle drugi raz
+        claimed = true;
+        const replyStatus = await sendAndLog(sub.sender_id, preset.text.trim(), { kind: 'preset_cennik', submissionId: id });
+        updateSubmission(id, {
+          reply_sent: replyStatus, flags: [...String(fresh.flags || '').split(',').filter(Boolean), 'auto_cennik'].join(','),
+          ai_result: { auto_note: '🤖 Zgoda po ofercie reklamy – automat wysłał cennik' },
+        });
+        openThread(sub.sender_id, { reason: 'conversation', summary: '🤖 Automat wysłał cennik', preset: 'cennik', submission_id: id, last_in_at: fresh.last_user_message_at, sender_name: fresh.sender_name });
+        console.log(`[Automat] #${id} wysłano cennik`);
+      } catch (err) {
+        console.error(`[Automat] #${id} cennik:`, err.message);
+        priceSkipped.add(key);
+        if (claimed) updateSubmission(id, { status: 'new', decided_at: null, ai_status: 'pending' });
+      }
+    }
+  } finally {
+    priceBusy = false;
   }
 }
 
@@ -401,6 +452,7 @@ export function startWorkers() {
     updateSubmission(r.id, { status: 'conversation', decided_at: Date.now() });
     openThread(r.sender_id, { reason: 'conversation', summary: r.ai_result?.summary, submission_id: r.id, last_in_at: r.last_user_message_at, sender_name: r.sender_name });
   }
+  setInterval(() => runPriceList().catch((e) => console.error('[Cennik]', e)), 5000);
   setInterval(() => runAi().catch((e) => console.error('[AI]', e)), 5000);
   setInterval(() => runFollowups().catch((e) => console.error('[Po decyzji]', e)), 5000);
   setInterval(() => runPublisher().catch((e) => console.error('[Publikacja]', e)), 15000);
