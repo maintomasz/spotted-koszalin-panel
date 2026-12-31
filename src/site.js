@@ -32,6 +32,7 @@ export async function siteRequest(path, { method = 'GET', body } = {}) {
   if (process.env.SITE_BASIC_AUTH) headers.Authorization = `Basic ${Buffer.from(process.env.SITE_BASIC_AUTH).toString('base64')}`;
   else if (TOKEN()) headers.Authorization = `Bearer ${TOKEN()}`;
   if (body) headers['Content-Type'] = 'application/json';
+  // bez „/” na końcu ścieżki: serwer strony przekierowuje takie adresy, a wtedy podpis się nie zgadza
   const url = `${BASE()}/api/panel/jobs${path}`;
   const payload = body ? JSON.stringify(body) : undefined;
   if (FB_KEY()) Object.assign(headers, signature(method, `/api/panel/jobs${path}`, payload));
@@ -55,7 +56,7 @@ export async function siteRequest(path, { method = 'GET', body } = {}) {
 }
 
 export async function listJobs(status) {
-  const data = await siteRequest(`/?status=${encodeURIComponent(status || 'pending')}`);
+  const data = await siteRequest(`?status=${encodeURIComponent(status || 'pending')}`);
   cachedPending = data.counts?.pending ?? cachedPending;
   return data;
 }
