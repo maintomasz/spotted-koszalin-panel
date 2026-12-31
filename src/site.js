@@ -68,7 +68,7 @@ export function startSitePolling() {
   if (!siteEnabled()) return;
   const tick = () => listJobs('pending').catch(() => {});
   tick();
-  setInterval(tick, 60_000).unref();
+  setInterval(tick, 30_000).unref();
 }
 
 const ACTIONS = new Set(['approve', 'reject', 'extend', 'unpublish']);

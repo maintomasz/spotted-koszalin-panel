@@ -136,7 +136,9 @@ textarea.post-edit { margin-top: 10px; min-height: 60px; overflow: hidden; line-
 #toast button { background: none; border: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 4px 0; }
 @media (prefers-color-scheme: dark) { #toast button { color: #2563eb; } }
 @media (max-width: 600px) {
-  nav button { padding: 8px 8px; font-size: 14px; }
+  nav { gap: 0; padding: 0 6px; justify-content: space-between; }
+  nav button { padding: 9px 5px; font-size: 13.5px; }
+  nav .count:not(:empty) { margin-left: 0; }
   .bar { padding: 6px 16px 0; }
   .logo { font-size: 15px; }
   .bar button.ghost.small { padding: 4px 8px; font-size: 12px; }

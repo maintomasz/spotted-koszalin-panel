@@ -1357,6 +1357,9 @@ async function tick() {
   try {
     await refreshStatus();
     if (isInboxTab()) render();
+    // Nowe ogłoszenie ze strony pokazuje się samo, chyba że właśnie coś edytujesz, odrzucasz albo wybrano „Oryginał” (odświeżenie by to cofnęło)
+    if (tab === 'jobs' && jobsStatus === 'pending' && status.counts.jobs != null && !main.querySelector('.job-slot > *, .job button:disabled, .job [data-v="orig"].on')
+      && status.counts.jobs !== main.querySelectorAll('.job').length && !main.querySelector('.spinner')) renderJobs();
   } catch { /* chwilowy brak połączenia */ }
 }
 
