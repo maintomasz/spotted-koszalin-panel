@@ -9,6 +9,7 @@ fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'spotted.db'));
 db.exec(`
+  PRAGMA busy_timeout = 5000;                     -- przy wgrywaniu nowej wersji dwie kopie panelu piszą do jednej bazy
   PRAGMA journal_mode = WAL;
   PRAGMA secure_delete = ON;                      -- usunięte dane nie zostają w pliku bazy
   CREATE TABLE IF NOT EXISTS submissions (
@@ -77,6 +78,11 @@ if (!db.prepare('PRAGMA table_info(submissions)').all().some((c) => c.name === '
   db.exec("ALTER TABLE submissions ADD COLUMN flags TEXT NOT NULL DEFAULT ''");
 }
 // Migracja: gotowe wersje treści (poprawiona, ugrzeczniona, najostrożniejsza) do suwaka na karcie.
+// Ostatnia próba publikacji: kiedy i z jakim tekstem. Po tym poznajemy na Facebooku post, którego wysłanie przerwał restart.
+if (!db.prepare('PRAGMA table_info(submissions)').all().some((c) => c.name === 'publish_started_at')) {
+  db.exec('ALTER TABLE submissions ADD COLUMN publish_started_at INTEGER');
+  db.exec('ALTER TABLE submissions ADD COLUMN publish_text TEXT');
+}
 if (!db.prepare('PRAGMA table_info(submissions)').all().some((c) => c.name === 'versions')) {
   db.exec('ALTER TABLE submissions ADD COLUMN versions TEXT');
 }

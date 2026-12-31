@@ -4,10 +4,11 @@ import { getSettings, fillPublishedTemplate, migrateSettings, getPresets } from 
 import { censorWords } from './censor.js';
 import { versionsFor } from './versions.js';
 import { analyzeSubmission, classifyFollowup, isPlainThanks, wantsPriceList, autoPublishCheck } from './ai.js';
-import { fbEnabled, publishPost, getPermalink, getPageReplies, getUserName } from './facebook.js';
+import { fbEnabled, publishPost, findPost, getPermalink, getPageReplies, getUserName } from './facebook.js';
 import { sendAndLog, upsertThread, getThread, recentDecision, waitingSubmission, sentAdRecently, jobAskedRecently, JOB_ASK_MS, refreshAdTalk, isAdReply, deleteMessagesWhere } from './threads.js';
 import { createSubmission } from './inbox.js';
 import { syncSite } from './site.js';
+import { takeLead, isLeader, stopLeading, releaseLead } from './lead.js';
 import { contactReason, autoBlockedAfterErase, takeAiRun, cleanupGuard } from './guard.js';
 
 const MIN = 60 * 1000;
@@ -354,38 +355,92 @@ async function notifyPublished(sub, postId) {
   }
 }
 
-let publishing = false;
-async function runPublisher() {
-  if (publishing) return;
-  publishing = true;
-  try {
-    const row = db.prepare("SELECT * FROM submissions WHERE status = 'queued' AND scheduled_at <= ? ORDER BY scheduled_at LIMIT 1").get(Date.now());
-    if (!row) return;
-    const sub = parseRow(row);
-    updateSubmission(sub.id, { status: 'publishing' });
-    try {
-      const images = (sub.attachments || []).filter((a) => a.type === 'image' && (sub.final_images || []).includes(a.file));
-      const vSel = (sub.final_images || []).find((f) => String(f).startsWith('video:'));
-      const video = vSel ? (sub.attachments || [])[Number(vSel.slice(6))] : null;
-      if (vSel && video?.type !== 'video') throw new Error('Nie znaleziono wideo do publikacji');
-      let postId;
-      if (fbEnabled()) postId = await publishPost({ text: sub.final_text || '', images: video ? [] : images, video });
-      else postId = 'DEMO-' + sub.id;
-      updateSubmission(sub.id, { status: 'published', published_at: Date.now(), fb_post_id: postId, publish_error: null });
-      console.log(`[Publikacja] #${sub.id} opublikowano (${postId})`);
-      if (fbEnabled()) syncSite(postId);   // w tle: post od razu trafia też na spottedkoszalin.pl
-      if (!getSubmission(sub.id)) {
-        console.warn(`[RODO] autor usunął dane w trakcie publikacji – sprawdź post ${postId} na Facebooku`);
-        return;
-      }
-      updateSubmission(sub.id, { reply_sent: await notifyPublished(sub, postId) });
-    } catch (err) {
-      console.error(`[Publikacja] #${sub.id} błąd:`, err.message);
-      updateSubmission(sub.id, { status: 'failed', publish_error: String(err.message).slice(0, 500) });
-    }
-  } finally {
-    publishing = false;
+// Numer posta zapisany już przy innym zgłoszeniu nie może być „tym szukanym”.
+const tail = (id) => String(id).split('_').pop();
+const takenBy = (id) => (postId) => !!db.prepare("SELECT 1 FROM submissions WHERE id != ? AND fb_post_id IS NOT NULL AND (fb_post_id = ? OR substr(fb_post_id, -length(?)) = ?)").get(id, postId, `_${tail(postId)}`, `_${tail(postId)}`);
+
+// Czy poprzednia próba jednak się udała? (restart albo zerwane połączenie tuż po wysłaniu)
+const findEarlier = (sub) => findPost(sub.publish_text ?? sub.final_text, (sub.publish_started_at || sub.scheduled_at) - 2 * MIN, takenBy(sub.id));
+
+async function finishPublished(sub, postId, at = Date.now()) {
+  updateSubmission(sub.id, { status: 'published', published_at: at, fb_post_id: postId, publish_error: null });
+  console.log(`[Publikacja] #${sub.id} opublikowano (${postId})`);
+  if (fbEnabled()) syncSite(postId);   // w tle: post od razu trafia też na spottedkoszalin.pl
+  if (!getSubmission(sub.id)) {
+    console.warn(`[RODO] autor usunął dane w trakcie publikacji – sprawdź post ${postId} na Facebooku`);
+    return;
   }
+  updateSubmission(sub.id, { reply_sent: await notifyPublished(sub, postId) });
+}
+
+// Brak odpowiedzi nie znaczy, że Facebook posta nie dodał. Takiej publikacji nie uznajemy za błąd, tylko ją sprawdzamy.
+const noAnswer = (err) => err instanceof TypeError || ['TimeoutError', 'AbortError'].includes(err.name);
+
+let publishing = null; // id zgłoszenia, które właśnie wysyłamy
+export async function runPublisher() {
+  if (publishing) return;
+  const row = db.prepare("SELECT * FROM submissions WHERE status = 'queued' AND scheduled_at <= ? ORDER BY scheduled_at LIMIT 1").get(Date.now());
+  if (!row) return;
+  const sub = parseRow(row);
+  // Zajęcie zgłoszenia jednym poleceniem: nawet druga kopia panelu nie weźmie tego samego posta.
+  if (!Number(db.prepare("UPDATE submissions SET status = 'publishing' WHERE id = ? AND status = 'queued'").run(sub.id).changes)) return;
+  publishing = sub.id;
+  try {
+    const images = (sub.attachments || []).filter((a) => a.type === 'image' && (sub.final_images || []).includes(a.file));
+    const vSel = (sub.final_images || []).find((f) => String(f).startsWith('video:'));
+    const video = vSel ? (sub.attachments || [])[Number(vSel.slice(6))] : null;
+    if (vSel && video?.type !== 'video') throw new Error('Nie znaleziono wideo do publikacji');
+    if (!fbEnabled()) { await finishPublished(sub, 'DEMO-' + sub.id); return; }
+    // Ponowna próba: najpierw patrzymy, czy post z poprzedniej już nie wisi, żeby nie dodać go drugi raz.
+    if (sub.publish_started_at) {
+      let earlier;
+      try { earlier = await findEarlier(sub); } catch (err) { throw new Error(`Nie wysłano: nie udało się sprawdzić, czy post już jest na Facebooku (${err.message})`); }
+      if (earlier) { await finishPublished(sub, earlier.id, earlier.at); return; }
+    }
+    updateSubmission(sub.id, { publish_started_at: Date.now(), publish_text: sub.final_text || '' });
+    let postId;
+    try {
+      postId = await publishPost({ text: sub.final_text || '', images: video ? [] : images, video });
+    } catch (err) {
+      if (!noAnswer(err)) throw err;
+      console.warn(`[Publikacja] #${sub.id} brak odpowiedzi Facebooka (${err.message}) – sprawdzę, czy post się pojawił`);
+      return; // zostaje „publishing”, dalej zajmuje się tym recoverPublishing
+    }
+    await finishPublished(sub, postId);
+  } catch (err) {
+    console.error(`[Publikacja] #${sub.id} błąd:`, err.message);
+    if (getSubmission(sub.id)?.status !== 'published') updateSubmission(sub.id, { status: 'failed', publish_error: String(err.message).slice(0, 500) });
+  } finally {
+    publishing = null;
+  }
+}
+
+// Publikacje bez zakończenia (restart, awaria, brak odpowiedzi): sprawdzamy na Facebooku, czy post jest.
+const CHECK_AFTER = 1 * MIN;
+let recovering = false;
+export async function recoverPublishing(now = Date.now()) {
+  if (recovering || !fbEnabled()) return;
+  recovering = true;
+  try {
+    for (const row of db.prepare("SELECT * FROM submissions WHERE status = 'publishing'").all()) {
+      const sub = parseRow(row);
+      const age = now - (sub.publish_started_at || sub.scheduled_at);
+      if (sub.id === publishing || age < CHECK_AFTER) continue;
+      const hasVideo = (sub.final_images || []).some((f) => String(f).startsWith('video:'));
+      const giveUp = (hasVideo ? 20 : 5) * MIN;   // film Facebook najpierw przetwarza
+      try {
+        const found = await findEarlier(sub);
+        if (found) { console.log(`[Publikacja] #${sub.id} była przerwana, ale post jest na Facebooku`); await finishPublished(sub, found.id, found.at); continue; }
+        if (age < giveUp) continue;
+        updateSubmission(sub.id, { status: 'failed', publish_error: (sub.publish_text ?? sub.final_text ?? '').trim()
+          ? 'Publikacja została przerwana. Panel sprawdził: posta nie ma na Facebooku, możesz ją ponowić.'
+          : 'Publikacja została przerwana. Post nie ma tekstu, więc sprawdź sam na Facebooku, czy się pojawił, zanim ją ponowisz.' });
+      } catch (err) {
+        console.warn(`[Publikacja] #${sub.id} nie udało się sprawdzić na Facebooku:`, err.message);
+        if (age > 30 * MIN) updateSubmission(sub.id, { status: 'failed', publish_error: 'Publikacja została przerwana, a Facebook nie odpowiada. Sprawdź tam, czy post się pojawił. Przed ponowieniem panel sprawdzi to jeszcze raz.' });
+      }
+    }
+  } finally { recovering = false; }
 }
 
 // Otwiera (albo ponownie otwiera) wątek rozmowy z osobą.
@@ -474,24 +529,47 @@ function runCleanup() {
   if (n) console.log(`[Retencja] usunięto ${n} zgłoszeń starszych niż ${RETENTION_DAYS} dni`);
 }
 
-export function startWorkers() {
-  migrateSettings();
+// Raz, w chwili przejęcia dyżuru: dokończ to, co przerwała poprzednia kopia panelu.
+function onLead() {
   reflowQueue();
   if (fbEnabled()) syncSite('', [5_000]);   // po restarcie strona nadrabia posty opublikowane tuż przed nim
   runCleanup();
-  setInterval(runCleanup, 6 * 3600 * 1000);
-  // Po restarcie serwera: dokończ przerwane oceny i publikacje.
   db.prepare("UPDATE submissions SET ai_status = 'pending' WHERE ai_status = 'running'").run();
-  // Publikacja przerwana restartem: nie ponawiamy automatycznie (ryzyko podwójnego posta) – do sprawdzenia ręcznie.
-  db.prepare("UPDATE submissions SET status = 'failed', publish_error = 'Publikacja przerwana restartem serwera – sprawdź na Facebooku, czy post się pojawił.' WHERE status = 'publishing'").run();
+  // Karty z dawnym komunikatem o przerwaniu: panel umie je już sprawdzić sam.
+  db.prepare("UPDATE submissions SET status = 'publishing', publish_started_at = scheduled_at, publish_text = final_text WHERE status = 'failed' AND publish_started_at IS NULL AND publish_error LIKE 'Publikacja przerwana restartem%'").run();
   // Migracja: stare karty „rozmowa” (status new + ocena conversation) → wątki.
   for (const r of db.prepare("SELECT * FROM submissions WHERE status = 'new' AND json_extract(ai_result, '$.verdict') = 'conversation'").all().map(parseRow)) {
     if (!r.sender_id) continue;
     updateSubmission(r.id, { status: 'conversation', decided_at: Date.now() });
     openThread(r.sender_id, { reason: 'conversation', summary: r.ai_result?.summary, submission_id: r.id, last_in_at: r.last_user_message_at, sender_name: r.sender_name });
   }
-  setInterval(() => runPriceList().catch((e) => console.error('[Cennik]', e)), 5000);
-  setInterval(() => runAi().catch((e) => console.error('[AI]', e)), 5000);
-  setInterval(() => runFollowups().catch((e) => console.error('[Po decyzji]', e)), 5000);
-  setInterval(() => runPublisher().catch((e) => console.error('[Publikacja]', e)), 15000);
+}
+
+let active = 0; // ile zadań w tle właśnie trwa
+export function startWorkers() {
+  migrateSettings();
+  const lead = () => {
+    try { if (takeLead()) { console.log('[Praca w tle] ta kopia panelu przejmuje dyżur'); onLead(); } } catch (err) { console.error('[Praca w tle]', err.message); }
+  };
+  const every = (ms, name, fn) => setInterval(async () => {
+    if (!isLeader()) return;
+    active++;
+    try { await fn(); } catch (e) { console.error(`[${name}]`, e); } finally { active--; }
+  }, ms);
+  lead();
+  setInterval(lead, 5000);
+  every(6 * 3600 * 1000, 'Porządki', runCleanup);
+  every(5000, 'Cennik', runPriceList);
+  every(5000, 'AI', runAi);
+  every(5000, 'Po decyzji', runFollowups);
+  every(15000, 'Publikacja', runPublisher);
+  every(20000, 'Publikacja', () => recoverPublishing());
+}
+
+// Zamykanie (wgranie nowej wersji): nic nowego nie zaczynamy, trwającą publikację zawsze kończymy, na resztę czekamy do 8 s.
+export async function stopWorkers() {
+  stopLeading();
+  const start = Date.now();
+  while (publishing || ((active || aiBusy) && Date.now() - start < 8000)) await new Promise((r) => setTimeout(r, 100));
+  releaseLead();
 }

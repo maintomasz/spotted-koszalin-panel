@@ -12,7 +12,7 @@ import { versionsFor } from './versions.js';
 import { fbEnabled, verifySignature, saveMedia, diagnose, editPost, deletePost, postUrlBase } from './facebook.js';
 import { refreshAdTalk, listOpenThreads, getThread, upsertThread, sendAndLog, logMessage, deleteMessagesWhere } from './threads.js';
 import { handleWebhook, addToInbox, createSubmission } from './inbox.js';
-import { nextSlot, reflowQueue, startWorkers, urgentSlot, reflowFrom, URGENT_CATEGORIES, AI_WAIT_SECONDS } from './scheduler.js';
+import { nextSlot, reflowQueue, startWorkers, stopWorkers, urgentSlot, reflowFrom, URGENT_CATEGORIES, AI_WAIT_SECONDS } from './scheduler.js';
 import { seedDemo } from './demo-seed.js';
 import { renderRedaction } from './redact.js';
 import { searchMailbox, personDetail, refreshPersonFromFacebook } from './mailbox.js';
@@ -922,9 +922,23 @@ app.get('/api/fb-check', async (_req, res) => {
 if (!IS_PROD) app.post('/api/demo-seed', (_req, res) => res.json({ ok: true, added: seedDemo() }));
 
 // Lokalnie panel widać tylko na tym komputerze (HOST=0.0.0.0 otwiera go w sieci domowej).
-app.listen({ port: PORT, host: process.env.HOST || (IS_PROD ? undefined : '127.0.0.1') }, () => {
+const server = app.listen({ port: PORT, host: process.env.HOST || (IS_PROD ? undefined : '127.0.0.1') }, () => {
   console.log(`Panel Spotted Koszalin działa: http://localhost:${PORT}`);
   console.log(`Facebook: ${fbEnabled() ? 'podłączony' : 'NIE podłączony (tryb demo)'} | AI: ${aiEnabled() ? AI_MODEL : 'brak klucza (tryb demo)'}`);
   startWorkers();
   startSitePolling();
 });
+
+// Docker przy wgrywaniu nowej wersji wysyła SIGTERM. Bez tej obsługi panel byłby zabity w środku publikacji.
+let closing = false;
+async function shutdown(signal) {
+  if (closing) return;
+  closing = true;
+  console.log(`[Zamykanie] ${signal}: kończę trwające zadania`);
+  try { await stopWorkers(); } catch (err) { console.error('[Zamykanie]', err.message); }
+  server.close(() => process.exit(0));
+  server.closeIdleConnections();
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

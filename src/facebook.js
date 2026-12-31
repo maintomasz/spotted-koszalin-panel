@@ -25,7 +25,7 @@ async function graph(method, endpoint, { params = {}, body, signal } = {}) {
   const url = new URL(`${GRAPH()}/${endpoint}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   url.searchParams.set('access_token', TOKEN());
-  const res = await fetch(url, { method, body, signal });
+  const res = await fetch(url, { method, body, signal: signal || AbortSignal.timeout(60_000) });
   const json = await res.json().catch(() => ({}));
   if (!res.ok || json.error) {
     const msg = json.error?.message || `HTTP ${res.status}`;
@@ -219,6 +219,17 @@ export async function getPermalink(postId) {
     console.warn('[Publikacja] brak permalink_url:', err.message);
   }
   return `https://www.facebook.com/${postId}`;
+}
+
+// Szuka na stronie posta o tej treści, dodanego od podanej chwili. Zwraca { id, at } albo null; rzuca błąd, gdy nie da się sprawdzić.
+const plain = (t) => String(t || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+export async function findPost(text, since, skip = () => false) {
+  const wanted = plain(text);
+  if (!wanted) return null;
+  const params = { fields: 'id,message,created_time', since: String(Math.floor(since / 1000)), limit: '100' };
+  const r = await graph('GET', `${PAGE_ID()}/posts`, { params });
+  const hit = (r.data || []).find((p) => plain(p.message) === wanted && !skip(p.id));
+  return hit ? { id: hit.id, at: Date.parse(hit.created_time) || Date.now() } : null;
 }
 
 // Publikuje post na stronie: sam tekst, jedno zdjęcie z opisem albo kilka zdjęć w jednym poście.

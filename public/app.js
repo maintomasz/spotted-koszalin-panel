@@ -1486,6 +1486,8 @@ async function renderJobs() {
       return run(async () => { await savePicked(); await api(`/api/jobs/${id}/approve`, { body: { days: Number($('.days', card)?.value || job.duration_days) } }); }, '✅ Opublikowano, autor dostał maila');
     }
     if (act === 'use-ver') return run(savePicked, '💾 Ta wersja jest już na stronie');
+    // Strona obiecuje autorowi, że powód odrzucenia przyjdzie mailem
+    if (act === 'reject-go' && $('.notify', card).checked && !$('.msg', card).value.trim()) { toast('Wpisz albo wybierz powód – autor dostanie go w mailu.'); $('.msg', card).focus(); return; }
     if (act === 'reject-go') return run(() => api(`/api/jobs/${id}/reject`, { body: { reason: $('.msg', card).value, notify: $('.notify', card).checked } }), '⛔ Odrzucono');
     if (act === 'extend') return run(() => api(`/api/jobs/${id}/extend`, { body: { days: Number(a.dataset.days || 7) } }), `➕ Przedłużono o ${a.dataset.days || 7} dni`);
     if (act === 'unpublish') {
