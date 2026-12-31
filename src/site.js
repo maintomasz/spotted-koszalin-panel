@@ -4,26 +4,38 @@
 
 import crypto from 'node:crypto';
 
-const BASE = () => (process.env.SITE_API_URL || '').replace(/\/+$/, '');
+const BASE = () => (process.env.SITE_API_URL || 'https://spottedkoszalin.pl').replace(/\/+$/, '');
 const TOKEN = () => process.env.SITE_API_TOKEN || '';
-export const siteEnabled = () => !!(BASE() && TOKEN());
+const FB_KEY = () => process.env.FB_PAGE_ACCESS_TOKEN || '';
+// Wystarczy jeden z kluczy: SITE_API_TOKEN albo klucz strony FB, którym panel podpisuje zapytania (strona ma ten sam).
+export const siteEnabled = () => !!(TOKEN() || FB_KEY());
+
+function signature(method, uri, body) {
+  const time = String(Math.floor(Date.now() / 1000));
+  const hash = crypto.createHash('sha256').update(body || '').digest('hex');
+  const sign = crypto.createHmac('sha256', FB_KEY()).update(['jobs', time, method, uri, hash].join('|')).digest('hex');
+  return { 'X-Sync-Time': time, 'X-Sync-Signature': sign };
+}
 
 let cachedPending = null;
 
 export async function siteRequest(path, { method = 'GET', body } = {}) {
   if (!siteEnabled()) {
-    const e = new Error('Strona nie jest podłączona – ustaw SITE_API_URL i SITE_API_TOKEN w ustawieniach serwera panelu.');
+    const e = new Error('Strona nie jest podłączona: na serwerze panelu brakuje SITE_API_TOKEN albo FB_PAGE_ACCESS_TOKEN.');
     e.status = 503;
     throw e;
   }
   // Klucz idzie w X-Panel-Token; Authorization zostaje wolne na hasło katalogu z Hostido (SITE_BASIC_AUTH="login:hasło"),
   // dopóki strona jest zabezpieczona hasłem.
-  const headers = { 'X-Panel-Token': TOKEN(), Accept: 'application/json' };
+  const headers = { Accept: 'application/json' };
+  if (TOKEN()) headers['X-Panel-Token'] = TOKEN();
   if (process.env.SITE_BASIC_AUTH) headers.Authorization = `Basic ${Buffer.from(process.env.SITE_BASIC_AUTH).toString('base64')}`;
-  else headers.Authorization = `Bearer ${TOKEN()}`;
+  else if (TOKEN()) headers.Authorization = `Bearer ${TOKEN()}`;
   if (body) headers['Content-Type'] = 'application/json';
   const url = `${BASE()}/api/panel/jobs${path}`;
-  const init = { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) };
+  const payload = body ? JSON.stringify(body) : undefined;
+  if (FB_KEY()) Object.assign(headers, signature(method, `/api/panel/jobs${path}`, payload));
+  const init = { method, headers, body: payload, signal: AbortSignal.timeout(15000) };
   let res;
   try {
     res = await fetch(url, init);
@@ -34,7 +46,7 @@ export async function siteRequest(path, { method = 'GET', body } = {}) {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const msg = data.error || data.message || (res.status === 401 ? 'Strona odrzuciła klucz – sprawdź SITE_API_TOKEN.' : `Błąd strony ${res.status}`);
+    const msg = data.error || data.message || (res.status === 401 ? 'Strona odrzuciła klucz panelu.' : `Błąd strony ${res.status}`);
     const e = new Error(msg);
     e.status = res.status === 422 ? 422 : 502;
     throw e;
@@ -61,6 +73,15 @@ const ACTIONS = new Set(['approve', 'reject', 'extend', 'unpublish']);
 export async function jobAction(id, action, body = {}) {
   if (!ACTIONS.has(action)) throw Object.assign(new Error('Nieznana akcja'), { status: 400 });
   const out = await siteRequest(`/${Number(id)}/${action}`, { method: 'POST', body });
+  listJobs('pending').catch(() => {});
+  return out;
+}
+
+export const getJob = (id) => siteRequest(`/${Number(id)}`);
+
+// Na stałe, razem z danymi i plikami
+export async function deleteJob(id) {
+  const out = await siteRequest(`/${Number(id)}`, { method: 'DELETE' });
   listJobs('pending').catch(() => {});
   return out;
 }

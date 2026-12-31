@@ -17,7 +17,8 @@ import { seedDemo } from './demo-seed.js';
 import { renderRedaction } from './redact.js';
 import { searchMailbox, personDetail, refreshPersonFromFacebook } from './mailbox.js';
 import { logDecision, forgetDecision, getStats } from './stats.js';
-import { siteEnabled, listJobs, jobAction, updateJob, pendingJobsCount, startSitePolling } from './site.js';
+import { jobVersions, forgetJob, cleanupJobs } from './jobs.js';
+import { siteEnabled, listJobs, jobAction, updateJob, deleteJob, pendingJobsCount, startSitePolling } from './site.js';
 import * as sec from './security.js';
 import { revokeSession, sessionRevoked } from './guard.js';
 
@@ -892,9 +893,18 @@ app.post('/api/mailbox/:psid/facebook', async (req, res) => {
 });
 
 // ---------- Praca: ogłoszenia z formularza na spottedkoszalin.pl ----------
+cleanupJobs();
+setInterval(cleanupJobs, 24 * 3600 * 1000).unref();
 const siteErr = (res, err) => res.status(err.status || 502).json({ error: err.message });
 app.get('/api/jobs', async (req, res) => {
   try { res.json(await listJobs(String(req.query.status || 'pending'))); } catch (err) { siteErr(res, err); }
+});
+// Oryginał i wersja poprawiona przez AI (tworzona raz)
+app.post('/api/jobs/:id/versions', async (req, res) => {
+  try { res.json(await jobVersions(req.params.id)); } catch (err) { siteErr(res, err); }
+});
+app.delete('/api/jobs/:id', async (req, res) => {
+  try { const out = await deleteJob(req.params.id); forgetJob(req.params.id); res.json(out); } catch (err) { siteErr(res, err); }
 });
 app.post('/api/jobs/:id/:action', async (req, res) => {
   try { res.json(await jobAction(req.params.id, req.params.action, req.body || {})); } catch (err) { siteErr(res, err); }

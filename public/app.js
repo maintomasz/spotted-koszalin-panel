@@ -1384,30 +1384,83 @@ const nl = (t) => esc(t || '').replace(/\n/g, '<br>');
 
 async function renderJobs() {
   main.innerHTML = '<div class="empty"><span class="spinner"></span> Ładuję ogłoszenia ze strony…</div>';
+  const asked = jobsStatus;
   let data;
   try {
-    data = await api(`/api/jobs?status=${jobsStatus}`);
+    data = await api(`/api/jobs?status=${asked}`);
   } catch (err) {
-    main.innerHTML = `<div class="card"><b>Nie mogę pobrać ogłoszeń ze strony.</b><p class="error-text">${esc(err.message)}</p>
-      <p class="stat">Panel łączy się ze stroną spottedkoszalin.pl. Na serwerze panelu muszą być ustawione SITE_API_URL i SITE_API_TOKEN.</p></div>`;
+    if (tab === 'jobs') main.innerHTML = `<div class="card"><b>Nie mogę pobrać ogłoszeń ze strony.</b><p class="error-text">${esc(err.message)}</p>
+      <div class="actions"><button class="btn" data-ja="reload">Spróbuj jeszcze raz</button></div></div>`;
+    main.onclick = (e) => { if (tab === 'jobs' && e.target.closest('[data-ja="reload"]')) renderJobs(); };
     return;
   }
+  if (tab !== 'jobs' || asked !== jobsStatus) return;   // w tym czasie wybrano inną zakładkę
   const c = data.counts || {};
   const head = `<div class="job-subtabs">${JOB_TABS.map(([k, l]) => `<button class="chip-btn${k === jobsStatus ? ' on' : ''}" data-jt="${k}">${l}${c[k] ? ` <b>${c[k]}</b>` : ''}</button>`).join('')}</div>`;
   const empty = { pending: 'Brak ogłoszeń do sprawdzenia 🎉', approved: 'Nic nie jest teraz opublikowane.', expired: 'Brak wygasłych ogłoszeń.', rejected: 'Brak odrzuconych.', withdrawn: 'Brak zdjętych ogłoszeń.' }[jobsStatus];
   main.innerHTML = head + (data.items.length ? data.items.map(jobCard).join('') : `<div class="empty">${empty}</div>`);
   const el = $('[data-count="jobs"]'); if (el) el.textContent = c.pending || '';
 
+  // Wersje treści: orig = od autora, ai = poprawiona, cur = to, co jest zapisane na stronie, gdy różni się od obu
+  const state = new Map(data.items.map((j) => {
+    const cur = jobTexts(j);
+    const orig = j.original && Object.keys(j.original).length ? jobTexts(j.original) : cur;
+    return [String(j.id), { job: j, texts: { orig, cur, ai: null }, pick: sameTexts(orig, cur) ? 'orig' : 'cur', note: '', busy: null }];
+  }));
+  const cardOf = (id) => main.querySelector(`[data-job="${Number(id)}"]`);
+  const paint = (id) => {
+    const s = state.get(id); const card = cardOf(id);
+    if (!card) return;
+    $('.job-texts', card).innerHTML = jobTextsHtml(s.job, s.texts[s.pick]);
+    $('.job-title', card).textContent = s.texts[s.pick].title || '';
+    $('.job-ver', card).innerHTML = jobSlider(s);
+  };
+  const loadAi = (id) => {
+    const s = state.get(id);
+    if (s.texts.ai) return Promise.resolve(true);
+    s.busy ??= (async () => {
+      s.note = '⏳ AI poprawia treść…'; paint(id);
+      try {
+        const v = await api(`/api/jobs/${id}/versions`, { body: {} });
+        s.texts.orig = jobTexts(v.source); s.texts.ai = jobTexts(v.improved); s.note = v.note || '';
+        if (s.pick === 'cur' && sameTexts(s.texts.cur, s.texts.ai)) s.pick = 'ai';
+        return true;
+      } catch (err) { s.note = `AI nie poprawiło treści: ${err.message}`; return false; } finally { s.busy = null; }
+    })();
+    return s.busy;
+  };
+  const setVersion = async (id, pick) => {
+    const s = state.get(id);
+    s.want = pick;
+    if (pick === 'ai' && !(await loadAi(id))) { paint(id); return; }
+    if (s.want === pick) s.pick = pick;
+    paint(id);
+  };
+  // Nowe ogłoszenia od razu dostają wersję poprawioną i neutralną płciowo, po kolei
+  if (jobsStatus === 'pending' && status.ai !== false) (async () => {
+    for (const [id, s] of state) {
+      if (tab !== 'jobs' || !cardOf(id)) return;
+      if (s.pick === 'orig' && !s.want) await setVersion(id, 'ai');
+    }
+  })();
+
+  main.oninput = (e) => {
+    const r = tab === 'jobs' && e.target.closest('.job-range');
+    if (r) setVersion(r.closest('[data-job]').dataset.job, r.dataset.keys.split(',')[Number(r.value) - 1]);
+  };
   main.onclick = async (e) => {
+    if (tab !== 'jobs') return;
     const t = e.target.closest('[data-jt]');
     if (t) { jobsStatus = t.dataset.jt; return renderJobs(); }
     const a = e.target.closest('[data-ja]');
     if (!a) return;
     const card = a.closest('[data-job]');
     const id = card.dataset.job;
-    const job = data.items.find((x) => String(x.id) === id);
+    const s = state.get(id);
+    const job = s.job;
     const slot = $('.job-slot', card);
     const act = a.dataset.ja;
+    if (act === 'ver') return setVersion(id, a.dataset.v);
     if (act === 'reject-open') {
       slot.innerHTML = `<div class="sub-panel"><div class="label"><span>Powód odrzucenia – trafi w mailu do autora</span></div>
         <div class="qr-row">${JOB_REJECT.map((r, i) => `<button class="chip-btn" data-ja="reason" data-i="${i}">${esc(r)}</button>`).join('')}</div>
@@ -1418,60 +1471,109 @@ async function renderJobs() {
     }
     if (act === 'reason') { $('.msg', card).value = JOB_REJECT[Number(a.dataset.i)]; return; }
     if (act === 'cancel') { slot.innerHTML = ''; return; }
-    if (act === 'edit-open') { slot.innerHTML = jobEditForm(job); return; }
-    const run = (fn, msg) => act1(a, async () => { await fn(); toast(msg); await refreshStatus().catch(() => {}); renderJobs(); });
-    if (act === 'approve') return run(() => api(`/api/jobs/${id}/approve`, { body: { days: Number($('.days', card)?.value || job.duration_days) } }), '✅ Opublikowano – autor dostał maila');
+    if (act === 'edit-open') { slot.innerHTML = jobEditForm({ ...job, ...Object.fromEntries(JOB_TEXTS.map((k) => [k, s.texts[s.pick][k] ?? job[k]])) }); slot.scrollIntoView({ block: 'nearest' }); return; }
+    const run = (fn, msg) => act1(a, async () => { await fn(); toast(msg); await refreshStatus().catch(() => {}); if (tab === 'jobs') renderJobs(); });
+    // Zapisuje na stronie wersję wybraną suwakiem, jeśli jest tam inna
+    const savePicked = async () => {
+      const chosen = s.texts[s.pick];
+      if (sameTexts(chosen, s.texts.cur)) return;
+      await api(`/api/jobs/${id}`, { method: 'PATCH', body: Object.fromEntries(Object.keys({ ...s.texts.cur, ...chosen }).map((k) => [k, chosen[k] ?? null])) });
+      s.texts.cur = chosen;
+    };
+    if (act === 'approve') {
+      if (s.busy) { toast('AI jeszcze poprawia treść. Poczekaj chwilę albo wybierz „Oryginał”.'); if (s.want === 'ai') return; }
+      if ($('.job-edit', card) && !confirm('Masz otwartą edycję bez zapisania. Opublikować bez tych zmian?')) return;
+      return run(async () => { await savePicked(); await api(`/api/jobs/${id}/approve`, { body: { days: Number($('.days', card)?.value || job.duration_days) } }); }, '✅ Opublikowano, autor dostał maila');
+    }
+    if (act === 'use-ver') return run(savePicked, '💾 Ta wersja jest już na stronie');
     if (act === 'reject-go') return run(() => api(`/api/jobs/${id}/reject`, { body: { reason: $('.msg', card).value, notify: $('.notify', card).checked } }), '⛔ Odrzucono');
     if (act === 'extend') return run(() => api(`/api/jobs/${id}/extend`, { body: { days: Number(a.dataset.days || 7) } }), `➕ Przedłużono o ${a.dataset.days || 7} dni`);
     if (act === 'unpublish') {
-      if (!confirm('Zdjąć ogłoszenie ze strony?')) return;
-      return run(() => api(`/api/jobs/${id}/unpublish`, { body: {} }), '🗑 Zdjęto ze strony');
+      if (!confirm('Zdjąć ogłoszenie ze strony? Będzie można je przywrócić.')) return;
+      return run(() => api(`/api/jobs/${id}/unpublish`, { body: {} }), '👁 Zdjęto ze strony');
+    }
+    if (act === 'delete') {
+      if (!confirm(`Usunąć na stałe „${job.title}”? Zniknie razem z danymi i zdjęciami. Tego nie da się cofnąć.`)) return;
+      return run(() => api(`/api/jobs/${id}`, { method: 'DELETE' }), '🗑 Usunięto na stałe');
     }
     if (act === 'save') {
       const f = {};
+      const det = {};
       card.querySelectorAll('[data-f]').forEach((i) => { f[i.dataset.f] = i.type === 'checkbox' ? i.checked : (i.value.trim() === '' ? null : i.value.trim()); });
+      card.querySelectorAll('[data-d]').forEach((i) => { if (i.value.trim()) det[i.dataset.d] = i.value.trim(); });
+      card.querySelectorAll('[data-m]:checked').forEach((i) => { (det[i.dataset.m] ??= []).push(i.value); });
+      const contract = [...card.querySelectorAll('[data-c]:checked')].map((i) => i.value);
+      if (job.options) { f.details = Object.keys(det).length ? det : null; f.contract = contract.join(', ') || null; f.rate_unit ??= 'hour'; }
       return run(() => api(`/api/jobs/${id}`, { method: 'PATCH', body: f }), '💾 Zapisano zmiany');
     }
   };
 }
 
+const JOB_TEXTS = ['title', 'description', 'duties', 'requirements', 'benefits', 'company_bio', 'experience'];
+const jobTexts = (o) => Object.fromEntries(JOB_TEXTS.map((k) => [k, String(o?.[k] ?? '').replace(/\r\n/g, '\n').trim()]).filter(([, v]) => v));
+const sameTexts = (a, b) => JSON.stringify(jobTexts(a)) === JSON.stringify(jobTexts(b));
+
+function jobTextsHtml(j, t) {
+  const offer = j.type === 'offer';
+  return [[offer ? 'Opis' : 'O sobie', 'description'], ['Zakres obowiązków', 'duties'], ['Wymagania', 'requirements'], ['Oferujemy', 'benefits'], ['Doświadczenie', 'experience'], ['O firmie', 'company_bio']]
+    .filter(([, k]) => t[k]).map(([l, k]) => `<div class="label"><span>${l}</span></div><div class="original">${esc(t[k])}</div>`).join('');
+}
+
+function jobSlider(s) {
+  const vers = [['orig', 'Oryginał']];
+  if (!sameTexts(s.texts.cur, s.texts.orig) && !(s.texts.ai && sameTexts(s.texts.cur, s.texts.ai))) vers.push(['cur', 'Zapisany na stronie']);
+  vers.push(['ai', 'Poprawiony przez AI']);
+  const at = Math.max(0, vers.findIndex(([k]) => k === s.pick));
+  const live = s.job.status === 'approved' && !sameTexts(s.texts[s.pick], s.texts.cur);
+  return `<div class="ver ver-job" style="--n:${vers.length}">
+      <input type="range" class="ver-range job-range" min="1" max="${vers.length}" step="1" value="${at + 1}" data-keys="${vers.map(([k]) => k).join(',')}" aria-label="Wersja treści" aria-valuetext="${vers[at][1]}">
+      <div class="ver-names">${vers.map(([k, n], i) => `<button type="button" data-ja="ver" data-v="${k}" class="${i === at ? 'on' : ''}">${n}</button>`).join('')}</div>
+      ${s.note && (s.busy || s.pick === 'ai' || !s.texts.ai) ? `<div class="ver-note">${esc(s.note)}</div>` : ''}
+      ${live ? '<div class="actions"><button class="btn primary" data-ja="use-ver">💾 Pokaż tę wersję na stronie</button></div>' : ''}
+    </div>`;
+}
+
 function jobCard(j) {
   const offer = j.type === 'offer';
-  const extra = offer
-    ? [j.company_bio && `<div class="label"><span>O firmie</span></div><div class="original">${nl(j.company_bio)}</div>`,
-       j.requirements && `<div class="label"><span>Wymagania</span></div><div class="original">${nl(j.requirements)}</div>`,
-       j.benefits && `<div class="label"><span>Oferujemy</span></div><div class="original">${nl(j.benefits)}</div>`].filter(Boolean).join('')
-    : [j.experience && `<div class="label"><span>Doświadczenie</span></div><div class="original">${nl(j.experience)}</div>`,
-       (j.availability || j.driving_license) && `<p class="stat">${j.availability ? `Dostępność: <b>${esc(j.availability)}</b>` : ''}${j.availability && j.driving_license ? ' · ' : ''}${j.driving_license ? `Prawo jazdy: <b>${esc(j.driving_license)}</b>` : ''}</p>`].filter(Boolean).join('');
+  const d = j.details || {};
+  const list = (v) => (Array.isArray(v) ? v.join(', ') : v);
+  const facts = [['Wymiar', j.work_time], ['Umowa', j.contract], ['Od kiedy', d.start], ['Godziny', d.hours], ['Grafik', list(d.schedule)], ['Sposób pracy', d.place], ['Doświadczenie', d.exp], ['Potrzebne', list(d.extras)],
+    ['Zapraszamy też', list(d.welcome)], ['Dostępność', j.availability], ['Prawo jazdy', j.driving_license]].filter(([, v]) => v);
   const expired = j.is_expired || j.status === 'expired';
+  const del = j.options ? '<button class="btn danger" data-ja="delete">🗑 Usuń na stałe</button>' : '';
   let actions = '';
   if (j.status === 'pending' || j.status === 'rejected' || j.status === 'withdrawn') {
-    actions = `<select class="days" title="Czas widoczności">${[7, 14, 30].map((d) => `<option value="${d}"${d === j.duration_days ? ' selected' : ''}>${d} dni${d === j.duration_days ? ' (wybór autora)' : ''}</option>`).join('')}</select>
+    actions = `<select class="days" title="Czas widoczności">${[7, 14, 30].map((n) => `<option value="${n}"${n === j.duration_days ? ' selected' : ''}>${n} dni${n === j.duration_days ? ' (wybór autora)' : ''}</option>`).join('')}</select>
       <button class="btn primary" data-ja="approve">✅ Zatwierdź i opublikuj</button>
       <button class="btn" data-ja="edit-open">✏️ Edytuj</button>
-      ${j.status === 'pending' ? '<button class="btn danger" data-ja="reject-open">⛔ Odrzuć</button>' : ''}`;
+      ${j.status === 'pending' ? '<button class="btn danger" data-ja="reject-open">⛔ Odrzuć</button>' : ''}${del}`;
   } else if (j.status === 'approved' && !expired) {
     actions = `<a class="btn" href="${/^https?:\/\//.test(j.url || '') ? esc(j.url) : '#'}" target="_blank" rel="noopener">👁 Zobacz na stronie ↗</a>
       <button class="btn" data-ja="extend" data-days="7">➕ Przedłuż o 7 dni</button>
       <button class="btn" data-ja="edit-open">✏️ Edytuj</button>
-      <button class="btn danger" data-ja="unpublish">🗑 Zdejmij</button>`;
+      <button class="btn" data-ja="unpublish">Zdejmij ze strony</button>${del}`;
   } else {
     actions = `<button class="btn primary" data-ja="extend" data-days="7">↩︎ Przywróć na 7 dni</button>
       <button class="btn" data-ja="extend" data-days="14">na 14 dni</button><button class="btn" data-ja="extend" data-days="30">na 30 dni</button>
-      <button class="btn" data-ja="edit-open">✏️ Edytuj</button>`;
+      <button class="btn" data-ja="edit-open">✏️ Edytuj</button>${del}`;
   }
-  const when = j.status === 'pending' ? `wysłane ${fmtDate(j.created_at)} · autor wybrał <b>${Number(j.duration_days) || 0} dni</b>`
+  const when = j.status === 'pending' ? `wysłane ${fmtDate(j.created_at)}`
     : j.status === 'approved' ? `opublikowane ${fmtDate(j.published_at)} · ${expired ? '<b>wygasło</b>' : `ważne do <b>${fmtDate(j.expires_at)}</b>`}`
     : j.status === 'expired' ? `wygasło ${fmtDate(j.expires_at)}` : `${esc(j.status_label)}`;
+  const web = (u) => (/^https:\/\//.test(u || '') || /^http:\/\/127\.0\.0\.1[:/]/.test(u || '') ? esc(u) : '');
+  const cur = jobTexts(j);
+  const orig = j.original && Object.keys(j.original).length ? jobTexts(j.original) : cur;
+  const first = { job: j, texts: { orig, cur, ai: null }, pick: sameTexts(orig, cur) ? 'orig' : 'cur', note: '', busy: null };
   return `<div class="card job" data-job="${Number(j.id) || 0}">
-    <div class="meta"><span class="badge ${offer ? 'v-commercial' : 'v-conversation'}">${offer ? '💼 Oferuję pracę' : '🙋 Szukam pracy'}</span>${j.industry ? `<span class="chip">${esc(j.industry)}</span>` : ''}<span>${when}</span></div>
-    <div class="job-head">${j.logo_url ? `<img src="${esc(j.logo_url)}" alt="" class="job-logo">` : ''}
-      <div><div class="job-title">${esc(j.title)}</div><div class="stat">${esc((offer ? j.company_name : j.person_name) || '')}${j.location ? ` · ${esc(j.location)}` : ''}</div></div></div>
-    <div class="job-facts-p"><span>💰 <b>${esc(j.rate_label)}</b></span>${j.work_time ? `<span>${esc(j.work_time)}</span>` : ''}${j.contract ? `<span>${esc(j.contract)}</span>` : ''}</div>
-    <div class="label"><span>${offer ? 'Opis stanowiska' : 'O sobie'}</span></div><div class="original">${nl(j.description)}</div>
-    ${extra}
-    <div class="job-contact-p">${j.phone ? `📞 ${esc(j.phone)}` : ''}${j.contact_email ? `${j.phone ? ' · ' : ''}✉️ ${esc(j.contact_email)}` : ''}${!j.phone && !j.contact_email ? '<span class="error-text">brak kontaktu!</span>' : ''}
-      <span class="stat">· powiadomienia: ${esc(j.notify_email)}</span></div>
+    <div class="meta"><span class="badge ${offer ? 'v-commercial' : 'v-conversation'}">${offer ? '💼 Dam pracę' : '🙋 Szukam pracy'}</span>${j.industry ? `<span class="chip">${esc(j.industry)}</span>` : ''}${j.source ? `<span class="chip">${j.source === 'facebook' ? 'z posta' : 'z formularza'}</span>` : ''}<span>${when}</span></div>
+    <div class="job-head">${web(j.logo_url) ? `<img src="${web(j.logo_url)}" alt="Logo" class="job-logo">` : ''}
+      <div><div class="job-title">${esc(j.title)}</div><div class="stat">${esc([offer ? (j.company_name || j.person_name) : j.person_name, j.location].filter(Boolean).join(' · '))}</div></div></div>
+    <div class="job-facts-p"><span>💰 <b>${esc(j.rate_label)}</b></span>${facts.map(([l, v]) => `<span>${l}: <b>${esc(v)}</b></span>`).join('')}</div>
+    <div class="job-ver">${jobSlider(first)}</div>
+    <div class="job-texts">${jobTextsHtml(j, first.texts[first.pick])}</div>
+    ${web(j.image_url) ? `<a href="${web(j.image_url)}" target="_blank" rel="noopener" class="job-image"><img src="${web(j.image_url)}" alt="Grafika do ogłoszenia" loading="lazy"></a>` : ''}
+    <div class="job-contact-p">${j.phone ? `📞 ${esc(j.phone)}` : ''}${j.contact_email ? `${j.phone ? ' · ' : ''}✉️ ${esc(j.contact_email)}` : ''}${!j.phone && !j.contact_email ? (j.fb_url ? 'Kontakt przez post na Facebooku' : j.source === 'form' ? '<span class="error-text">brak kontaktu!</span>' : '') : ''}
+      ${j.source === 'facebook' ? '' : `<span class="stat">· e-mail autora: ${esc(j.notify_email)}</span>`}</div>
     ${j.reject_reason && j.status === 'rejected' ? `<div class="notice">Powód odrzucenia: ${esc(j.reject_reason)}</div>` : ''}
     <div class="actions">${actions}</div>
     <div class="job-slot"></div>
@@ -1480,18 +1582,35 @@ function jobCard(j) {
 
 function jobEditForm(j) {
   const offer = j.type === 'offer';
-  const inp = (f, label, v, t = 'text') => `<label class="jf"><span>${label}</span><input type="${t}" data-f="${f}" value="${esc(v ?? '')}"></label>`;
+  const o = j.options;
+  const d = j.details || {};
+  const inp = (f, label, v, t = 'text') => `<label class="jf"><span>${label}</span><input type="${t}" ${t === 'number' ? 'step="0.01" min="0"' : ''} data-f="${f}" value="${esc(v ?? '')}"></label>`;
   const ta = (f, label, v, rows = 3) => `<label class="jf"><span>${label}</span><textarea data-f="${f}" rows="${rows}">${esc(v ?? '')}</textarea></label>`;
+  // lista z formularza na stronie; wartość spoza listy też zostaje do wyboru
+  const sel = (attr, label, v, opts) => {
+    const all = Array.isArray(opts) ? opts.map((x) => [x, x]) : Object.entries(opts);
+    if (v && !all.some(([k]) => k === v)) all.unshift([v, v]);
+    return `<label class="jf"><span>${label}</span><select ${attr}><option value="">—</option>${all.map(([k, n]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+  };
+  const checks = (attr, label, on, opts) => `<div class="jf"><span>${label}</span><div class="jf-checks">${opts.map((x) => `<label><input type="checkbox" ${attr} value="${esc(x)}"${on.includes(x) ? ' checked' : ''}> ${esc(x)}</label>`).join('')}</div></div>`;
   return `<div class="sub-panel job-edit">
     ${inp('title', offer ? 'Stanowisko' : 'Jakiej pracy szuka', j.title)}
-    <div class="jf-row">${inp('industry', 'Branża', j.industry)}${inp('location', 'Miejsce', j.location)}</div>
-    <div class="jf-row">${inp('work_time', 'Wymiar', j.work_time)}${inp('contract', 'Umowa', j.contract)}</div>
-    <div class="jf-row">${inp('rate_min', 'Stawka od (zł/h)', j.rate_min, 'number')}${inp('rate_max', 'Stawka do (zł/h)', j.rate_max, 'number')}
-      <label class="jf jf-chk"><input type="checkbox" data-f="rate_negotiable"${j.rate_negotiable ? ' checked' : ''}> do uzgodnienia</label></div>
-    ${ta('description', 'Opis', j.description, 5)}
-    ${offer ? `${inp('company_name', 'Nazwa firmy', j.company_name)}${ta('company_bio', 'O firmie', j.company_bio)}${ta('requirements', 'Wymagania', j.requirements)}${ta('benefits', 'Oferujemy', j.benefits)}
-      ${j.logo_url ? '<label class="jf jf-chk"><input type="checkbox" data-f="remove_logo"> usuń logo</label>' : ''}`
-      : `${inp('person_name', 'Imię / pseudonim', j.person_name)}${ta('experience', 'Doświadczenie', j.experience)}<div class="jf-row">${inp('availability', 'Dostępność', j.availability)}${inp('driving_license', 'Prawo jazdy', j.driving_license)}</div>`}
+    <div class="jf-row">${o ? sel('data-f="industry"', 'Branża', j.industry, o.industry) + inp('location', 'Miejsce', j.location) : inp('industry', 'Branża', j.industry) + inp('location', 'Miejsce', j.location)}</div>
+    <div class="jf-row">${inp('rate_min', 'Stawka od', j.rate_min, 'number')}${inp('rate_max', 'Stawka do', j.rate_max, 'number')}</div>
+    ${o ? `<div class="jf-row">${sel('data-f="rate_unit"', 'Za co', j.rate_unit || 'hour', o.rate_unit)}${sel('data-f="rate_tax"', 'Brutto czy na rękę', j.rate_tax, o.rate_tax)}</div>` : ''}
+    <label class="jf jf-chk"><input type="checkbox" data-f="rate_negotiable"${j.rate_negotiable ? ' checked' : ''}> stawka do uzgodnienia</label>
+    ${ta('description', offer ? 'Opis' : 'O sobie', j.description, 6)}
+    ${offer ? `${o ? ta('duties', 'Zakres obowiązków', j.duties) : ''}${ta('requirements', 'Wymagania', j.requirements)}${ta('benefits', 'Oferujemy', j.benefits)}` : ta('experience', 'Doświadczenie', j.experience)}
+    ${o ? `<div class="jf-row">${sel('data-f="work_time"', 'Wymiar', j.work_time, o.work_time)}${sel('data-d="place"', 'Sposób pracy', d.place, o.place)}</div>
+      ${checks('data-c', 'Umowa', String(j.contract || '').split(', '), o.contract)}
+      ${checks('data-m="schedule"', 'Grafik', d.schedule || [], o.schedule)}
+      <div class="jf-row"><label class="jf"><span>Od kiedy</span><input type="text" maxlength="80" data-d="start" value="${esc(d.start ?? '')}"></label>${offer ? `<label class="jf"><span>Godziny</span><input type="text" maxlength="80" data-d="hours" value="${esc(d.hours ?? '')}"></label>` : ''}</div>
+      ${offer ? `${sel('data-d="exp"', 'Doświadczenie', d.exp, o.exp)}${checks('data-m="extras"', 'Potrzebne', d.extras || [], o.extras)}${checks('data-m="welcome"', 'Zapraszamy też', d.welcome || [], o.welcome)}` : ''}`
+      : `<div class="jf-row">${inp('work_time', 'Wymiar', j.work_time)}${inp('contract', 'Umowa', j.contract)}</div>`}
+    ${offer ? `${inp('company_name', 'Nazwa firmy', j.company_name)}${j.person_name ? inp('person_name', 'Imię (ogłoszenie prywatne)', j.person_name) : ''}${ta('company_bio', 'O firmie', j.company_bio)}`
+      : `${inp('person_name', 'Imię', j.person_name)}<div class="jf-row">${inp('availability', 'Dostępność', j.availability)}${inp('driving_license', 'Prawo jazdy', j.driving_license)}</div>`}
+    ${j.logo_url ? '<label class="jf jf-chk"><input type="checkbox" data-f="remove_logo"> usuń logo</label>' : ''}
+    ${j.image_url ? '<label class="jf jf-chk"><input type="checkbox" data-f="remove_image"> usuń grafikę</label>' : ''}
     <div class="jf-row">${inp('phone', 'Telefon (widoczny)', j.phone)}${inp('contact_email', 'E-mail (widoczny)', j.contact_email, 'email')}</div>
     <div class="row"><button class="btn primary grow" data-ja="save">💾 Zapisz zmiany</button><button class="btn" data-ja="cancel">Anuluj</button></div>
   </div>`;
