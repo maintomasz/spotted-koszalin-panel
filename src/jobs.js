@@ -55,5 +55,11 @@ export function jobVersions(id) {
 }
 
 export const forgetJob = (id) => db.prepare('DELETE FROM job_ai WHERE job_id = ?').run(Number(id));
-// Strona kasuje dane ogłoszeń po 30 dniach od końca (najdłużej 60 + 30), więc kopie w panelu też nie zostają na zawsze.
-export const cleanupJobs = () => db.prepare('DELETE FROM job_ai WHERE at < ?').run(Date.now() - 120 * 24 * 3600 * 1000);
+// Autor może usunąć ogłoszenie linkiem z maila, a strona kasuje stare sama. Raz na dobę usuwamy więc kopie treści,
+// których ogłoszeń już nie ma. Błąd połączenia niczego nie kasuje.
+export async function cleanupJobs() {
+  db.prepare('DELETE FROM job_ai WHERE at < ?').run(Date.now() - 120 * 24 * 3600 * 1000);
+  for (const { job_id: id } of db.prepare('SELECT job_id FROM job_ai').all()) {
+    try { await getJob(id); } catch (err) { if (err.gone) forgetJob(id); }
+  }
+}
