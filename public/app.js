@@ -1480,25 +1480,25 @@ async function renderJobs() {
     const savePicked = async () => {
       const chosen = s.texts[s.pick];
       if (sameTexts(chosen, s.texts.cur)) return;
-      await api(`/api/jobs/${id}`, { method: 'PATCH', body: Object.fromEntries(Object.keys({ ...s.texts.cur, ...chosen }).map((k) => [k, chosen[k] ?? null])) });
+      await api(`/api/jobs/${id}`, { method: 'PATCH', body: { ...Object.fromEntries(Object.keys({ ...s.texts.cur, ...chosen }).map((k) => [k, chosen[k] ?? null])), version: job.version } });
       s.texts.cur = chosen;
     };
     if (act === 'approve') {
       if (s.busy) { toast('AI jeszcze poprawia treść. Poczekaj chwilę albo wybierz „Oryginał”.'); if (s.want === 'ai') return; }
       if ($('.job-edit', card) && !confirm('Masz otwartą edycję bez zapisania. Opublikować bez tych zmian?')) return;
-      return run(async () => { await savePicked(); await api(`/api/jobs/${id}/approve`, { body: { days: Number($('.days', card)?.value || job.duration_days) } }); }, '✅ Opublikowano, autor dostał maila');
+      return run(async () => { await savePicked(); await api(`/api/jobs/${id}/approve`, { body: { days: Number($('.days', card)?.value || job.duration_days), version: job.version } }); }, job.live_url ? '✅ Poprawki są na stronie, autor dostał maila' : '✅ Opublikowano, autor dostał maila');
     }
     if (act === 'use-ver') return run(savePicked, '💾 Ta wersja jest już na stronie');
     // Strona obiecuje autorowi, że powód odrzucenia przyjdzie mailem
     if (act === 'reject-go' && $('.notify', card).checked && !$('.msg', card).value.trim()) { toast('Wpisz albo wybierz powód – autor dostanie go w mailu.'); $('.msg', card).focus(); return; }
-    if (act === 'reject-go') return run(() => api(`/api/jobs/${id}/reject`, { body: { reason: $('.msg', card).value, notify: $('.notify', card).checked } }), '⛔ Odrzucono');
+    if (act === 'reject-go') return run(() => api(`/api/jobs/${id}/reject`, { body: { reason: $('.msg', card).value, notify: $('.notify', card).checked, version: job.version } }), '⛔ Odrzucono');
     if (act === 'extend') return run(() => api(`/api/jobs/${id}/extend`, { body: { days: Number(a.dataset.days || 7) } }), `➕ Przedłużono o ${a.dataset.days || 7} dni`);
     if (act === 'unpublish') {
       if (!confirm('Zdjąć ogłoszenie ze strony? Będzie można je przywrócić.')) return;
       return run(() => api(`/api/jobs/${id}/unpublish`, { body: {} }), '👁 Zdjęto ze strony');
     }
     if (act === 'delete') {
-      if (!confirm(`Usunąć na stałe „${job.title}”? Zniknie razem z danymi i zdjęciami. Tego nie da się cofnąć.`)) return;
+      if (!confirm(job.live_url ? `Usunąć poprawki do „${job.title}”? Ogłoszenie na stronie zostanie bez zmian, a autor nie dostanie maila.` : `Usunąć na stałe „${job.title}”? Zniknie razem z danymi i zdjęciami. Tego nie da się cofnąć.`)) return;
       return run(() => api(`/api/jobs/${id}`, { method: 'DELETE' }), '🗑 Usunięto na stałe');
     }
     if (act === 'save') {
@@ -1509,7 +1509,7 @@ async function renderJobs() {
       card.querySelectorAll('[data-m]:checked').forEach((i) => { (det[i.dataset.m] ??= []).push(i.value); });
       const contract = [...card.querySelectorAll('[data-c]:checked')].map((i) => i.value);
       if (job.options) { f.details = Object.keys(det).length ? det : null; f.contract = contract.join(', ') || null; f.rate_unit ??= 'hour'; }
-      return run(() => api(`/api/jobs/${id}`, { method: 'PATCH', body: f }), '💾 Zapisano zmiany');
+      return run(() => api(`/api/jobs/${id}`, { method: 'PATCH', body: { ...f, version: job.version } }), '💾 Zapisano zmiany');
     }
   };
 }
@@ -1538,6 +1538,16 @@ function jobSlider(s) {
     </div>`;
 }
 
+// Co autor zmienił od ostatniej decyzji. Bez różnic (np. poprawka przed pierwszym sprawdzeniem) nic nie pokazujemy
+function jobChanges(j, web) {
+  const waiting = j.status === 'pending';
+  const rows = (j.changes || []).map(([name, was, now]) => `<div class="job-diff"><b>${esc(name)}</b><del>${was ? nl(was) : 'puste'}</del><ins>${now ? nl(now) : 'puste'}</ins></div>`).join('');
+  const why = waiting && j.reject_reason ? `<div class="stat">Poprzedni powód odrzucenia: ${esc(j.reject_reason)}</div>` : '';
+  const live = web(j.live_url) ? `<div class="stat">Na stronie jest teraz <a href="${web(j.live_url)}" target="_blank" rel="noopener">poprzednia wersja ↗</a> i zostanie, dopóki nie zatwierdzisz tej.</div>` : '';
+  if (!rows && !why && !live) return '';
+  return `<div class="sub-panel job-changes">${rows ? `<div class="label"><span>Co się zmieniło</span></div>${rows}` : ''}${why}${live}</div>`;
+}
+
 function jobCard(j) {
   const offer = j.type === 'offer';
   const d = j.details || {};
@@ -1545,11 +1555,12 @@ function jobCard(j) {
   const facts = [['Wymiar', j.work_time], ['Umowa', j.contract], ['Od kiedy', d.start], ['Godziny', d.hours], ['Grafik', list(d.schedule)], ['Sposób pracy', d.place], ['Doświadczenie', d.exp], ['Potrzebne', list(d.extras)],
     ['Zapraszamy też', list(d.welcome)], ['Dostępność', j.availability], ['Prawo jazdy', j.driving_license]].filter(([, v]) => v);
   const expired = j.is_expired || j.status === 'expired';
-  const del = j.options ? '<button class="btn danger" data-ja="delete">🗑 Usuń na stałe</button>' : '';
+  const del = j.options ? `<button class="btn danger" data-ja="delete">🗑 ${j.live_url ? 'Usuń poprawki' : 'Usuń na stałe'}</button>` : '';
   let actions = '';
   if (j.status === 'pending' || j.status === 'rejected' || j.status === 'withdrawn') {
-    actions = `<select class="days" title="Czas widoczności">${[7, 14, 30].map((n) => `<option value="${n}"${n === j.duration_days ? ' selected' : ''}>${n} dni${n === j.duration_days ? ' (wybór autora)' : ''}</option>`).join('')}</select>
-      <button class="btn primary" data-ja="approve">✅ Zatwierdź i opublikuj</button>
+    // poprawka ogłoszenia, które jest na stronie, nie zmienia jego terminu
+    actions = `${j.live_url ? '' : `<select class="days" title="Czas widoczności">${[7, 14, 30].map((n) => `<option value="${n}"${n === j.duration_days ? ' selected' : ''}>${n} dni${n === j.duration_days ? ' (wybór autora)' : ''}</option>`).join('')}</select>`}
+      <button class="btn primary" data-ja="approve">✅ ${j.live_url ? 'Zatwierdź poprawki' : 'Zatwierdź i opublikuj'}</button>
       <button class="btn" data-ja="edit-open">✏️ Edytuj</button>
       ${j.status === 'pending' ? '<button class="btn danger" data-ja="reject-open">⛔ Odrzuć</button>' : ''}${del}`;
   } else if (j.status === 'approved' && !expired) {
@@ -1562,7 +1573,7 @@ function jobCard(j) {
       <button class="btn" data-ja="extend" data-days="14">na 14 dni</button><button class="btn" data-ja="extend" data-days="30">na 30 dni</button>
       <button class="btn" data-ja="edit-open">✏️ Edytuj</button>${del}`;
   }
-  const when = j.status === 'pending' ? `wysłane ${fmtDate(j.created_at)}`
+  const when = j.status === 'pending' ? (j.is_edit ? `poprawione ${fmtDate(j.edited_at)}` : `wysłane ${fmtDate(j.created_at)}`)
     : j.status === 'approved' ? `opublikowane ${fmtDate(j.published_at)} · ${expired ? '<b>wygasło</b>' : `ważne do <b>${fmtDate(j.expires_at)}</b>`}`
     : j.status === 'expired' ? `wygasło ${fmtDate(j.expires_at)}` : `${esc(j.status_label)}`;
   const web = (u) => (/^https:\/\//.test(u || '') || /^http:\/\/127\.0\.0\.1[:/]/.test(u || '') ? esc(u) : '');
@@ -1570,7 +1581,8 @@ function jobCard(j) {
   const orig = j.original && Object.keys(j.original).length ? jobTexts(j.original) : cur;
   const first = { job: j, texts: { orig, cur, ai: null }, pick: sameTexts(orig, cur) ? 'orig' : 'cur', note: '', busy: null };
   return `<div class="card job" data-job="${Number(j.id) || 0}">
-    <div class="meta"><span class="badge ${offer ? 'v-commercial' : 'v-conversation'}">${offer ? '💼 Dam pracę' : '🙋 Szukam pracy'}</span>${j.industry ? `<span class="chip">${esc(j.industry)}</span>` : ''}${j.source ? `<span class="chip">${j.source === 'facebook' ? 'z posta' : 'z formularza'}</span>` : ''}<span>${when}</span></div>
+    <div class="meta"><span class="badge ${offer ? 'v-commercial' : 'v-conversation'}">${offer ? '💼 Dam pracę' : '🙋 Szukam pracy'}</span>${j.industry ? `<span class="chip">${esc(j.industry)}</span>` : ''}${j.source ? `<span class="chip">${j.source === 'facebook' ? 'z posta' : 'z formularza'}</span>` : ''}${j.is_edit && j.status === 'pending' ? '<span class="badge job-edited">✏️ Poprawione przez autora</span>' : ''}<span>${when}</span></div>
+    ${jobChanges(j, web)}
     <div class="job-head">${web(j.logo_url) ? `<img src="${web(j.logo_url)}" alt="Logo" class="job-logo">` : ''}
       <div><div class="job-title">${esc(j.title)}</div><div class="stat">${esc([offer ? (j.company_name || j.person_name) : j.person_name, j.location].filter(Boolean).join(' · '))}</div></div></div>
     <div class="job-facts-p"><span>💰 <b>${esc(j.rate_label)}</b></span>${facts.map(([l, v]) => `<span>${l}: <b>${esc(v)}</b></span>`).join('')}</div>

@@ -907,7 +907,12 @@ app.delete('/api/jobs/:id', async (req, res) => {
   try { const out = await deleteJob(req.params.id); forgetJob(req.params.id); res.json(out); } catch (err) { siteErr(res, err); }
 });
 app.post('/api/jobs/:id/:action', async (req, res) => {
-  try { res.json(await jobAction(req.params.id, req.params.action, req.body || {})); } catch (err) { siteErr(res, err); }
+  try {
+    const out = await jobAction(req.params.id, req.params.action, req.body || {});
+    // zatwierdzona poprawka łączy się z ogłoszeniem i jej osobny numer znika, więc kopia treści od AI też jest zbędna
+    if (out.id && Number(out.id) !== Number(req.params.id)) forgetJob(req.params.id);
+    res.json(out);
+  } catch (err) { siteErr(res, err); }
 });
 app.patch('/api/jobs/:id', async (req, res) => {
   try { res.json(await updateJob(req.params.id, req.body || {})); } catch (err) { siteErr(res, err); }

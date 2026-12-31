@@ -49,7 +49,7 @@ export async function siteRequest(path, { method = 'GET', body } = {}) {
   if (!res.ok) {
     const msg = data.error || data.message || (res.status === 401 ? 'Strona odrzuciła klucz panelu.' : `Błąd strony ${res.status}`);
     const e = new Error(msg);
-    e.status = res.status === 422 ? 422 : 502;
+    e.status = res.status === 422 || res.status === 409 ? res.status : 502;   // 409 = autor zdążył poprawić ogłoszenie
     e.gone = res.status === 404;   // strona potwierdza, że takiego ogłoszenia nie ma
     throw e;
   }

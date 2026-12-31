@@ -347,3 +347,13 @@ a.btn { display: inline-block; border: 1px solid var(--border); background: var(
 .att-item { position: relative; }
 .att-item img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; display: block; border: 1px solid var(--border); }
 .att-x { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: #000c; color: #fff; font-size: 12px; cursor: pointer; line-height: 22px; padding: 0; }
+
+/* Praca: poprawki autora (było / jest) */
+.badge.job-edited { background: #7a4b00; color: #fff; }
+.job-changes { margin: 8px 0 12px; }
+.job-diff { display: grid; grid-template-columns: 130px 1fr 1fr; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; overflow-wrap: anywhere; }
+.job-diff del { color: var(--muted); }
+.job-diff ins { text-decoration: none; font-weight: 600; }
+.job-changes .stat { margin-top: 6px; }
+.job-changes a { color: var(--text); font-weight: 600; }
+@media (max-width: 600px) { .job-diff { grid-template-columns: 1fr; } }
