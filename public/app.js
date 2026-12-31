@@ -313,6 +313,11 @@ function fillCard(c, s) {
     if (!ta.hidden) autosize();
     const note = $('.ver-note', el);
     note.hidden = !(verInfo && step >= 3);
+    if (step === 1 && ['oferta_pracy', 'szukam_pracy'].includes(ai?.category)) { // ogłoszenia o pracę mają być neutralne płciowo
+      note.hidden = false;
+      note.className = 'ver-note risk-mid';
+      note.textContent = '⚠️ Ogłoszenie o pracę: oryginał może wskazywać płeć, a Kodeks pracy tego zabrania. Opublikuj jedną z poprawionych wersji.';
+    }
     if (!note.hidden) {
       const high = verInfo.risk === 'wysokie';
       note.className = `ver-note risk-${high ? 'high' : verInfo.risk === 'srednie' ? 'mid' : 'low'}`;
@@ -342,6 +347,7 @@ function fillCard(c, s) {
     markStep();
     showStep();
   };
+  if (range && step === 1) showStep();
   range?.addEventListener('change', () => setStep(Number(range.value)));
   el.querySelectorAll('.thumb').forEach((t) => t.addEventListener('click', (e) => {
     if (e.target.closest('.tick')) {
