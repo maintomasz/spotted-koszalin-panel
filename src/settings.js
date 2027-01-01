@@ -35,6 +35,13 @@ Zobacz: {link}
 Pozdrawiam, Spotted Koszalin
 
 Jeśli podoba Ci się nasza praca, możesz postawić nam kawę: https://buycoffee.to/spottedkoszalin ☕ Dzięki!`,
+  // Wiadomość do autora, gdy moderator usunie jego post z Facebooka ({tresc} = początek posta; pusty = nie wysyłaj).
+  template_deleted: `Cześć! Twój post został usunięty z naszej strony na Facebooku.
+Chodzi o post: {tresc}
+
+Jeśli masz pytania, odpisz na tę wiadomość.
+
+Pozdrawiamy, Spotted Koszalin`,
   presets: '', // JSON z listą szybkich odpowiedzi (pusty = domyślne, patrz DEFAULT_PRESETS)
   // 1 = wiadomości po decyzji / w otwartej rozmowie idą do „Rozmów” (albo „dzięki” – nigdzie); 0 = wszystko do „Do decyzji”.
   smart_routing: '0',
@@ -216,6 +223,14 @@ export function fillPublishedTemplate(template, link) {
   if (t.includes('{link}')) return t.replaceAll('{link}', link);
   const [first, ...rest] = t.split('\n');
   return [first, `Zobacz: ${link}`, ...rest].join('\n');
+}
+
+// Wstawia początek posta w miejsce {tresc}; post bez tekstu (samo zdjęcie) → „zdjęcie bez opisu”.
+export function fillDeletedTemplate(template, postText) {
+  const t = String(postText || '').replace(/\s+/g, ' ').trim();
+  const chars = [...t];
+  const short = chars.length > 80 ? `${chars.slice(0, 80).join('').trimEnd()}…` : t;
+  return String(template || '').trim().replaceAll('{tresc}', () => (short ? `„${short}”` : 'zdjęcie bez opisu'));
 }
 
 // Jednorazowe zmiany zapisanych ustawień (np. 2026-11-08: odstęp 5 min, bez ciszy nocnej).

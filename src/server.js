@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, DATA_DIR, MEDIA_DIR, getSubmission, updateSubmission, parseRow, deleteSubmissionsWhere } from './db.js';
-import { getSettings, saveSettings, getPresets } from './settings.js';
+import { getSettings, saveSettings, getPresets, fillDeletedTemplate } from './settings.js';
 import { aiEnabled, AI_MODEL, AI_MODEL_FOLLOWUP } from './ai.js';
 import { versionsFor } from './versions.js';
 import { fbEnabled, verifySignature, saveMedia, diagnose, editPost, deletePost, postUrlBase } from './facebook.js';
@@ -872,11 +872,31 @@ app.post('/api/submissions/:id/delete-published', async (req, res) => {
     const flags = [...String(sub.flags || '').split(',').filter(Boolean), 'deleted'].join(',');
     updateSubmission(sub.id, { status: 'rejected', decided_at: Date.now(), flags, reply_sent: 'usunięto z Facebooka' });
     if (sub.sender_id) logMessage({ senderId: sub.sender_id, submissionId: sub.id, direction: 'out', kind: 'system', text: '🗑 Post usunięty z Facebooka przez moderatora.' });
-    res.json({ ok: true });
+    const notice = await notifyDeleted(sub);
+    if (notice) updateSubmission(sub.id, { reply_sent: notice });
+    res.json({ ok: true, notice });
   } catch (err) {
     res.status(502).json({ error: 'Facebook nie usunął posta: ' + err.message });
   }
 });
+
+// Informacja dla autora o usunięciu posta. Facebook pozwala pisać tylko do 24 h od OSTATNIEJ wiadomości tej osoby
+// (każdej, nie tylko tej z postem). Nigdy nie rzuca błędu: post jest już usunięty.
+async function notifyDeleted(sub) {
+  if (sub.source !== 'facebook' || !sub.sender_id) return null;
+  const text = fillDeletedTemplate(getSettings().template_deleted, sub.final_text || sub.original_text);
+  if (!text) return null;
+  const last = Math.max(sub.last_user_message_at || 0,
+    db.prepare("SELECT MAX(created_at) AS t FROM messages WHERE sender_id = ? AND direction = 'in'").get(sub.sender_id)?.t || 0);
+  if (Date.now() - last > 24 * 3600 * 1000) return 'autor nie dostał informacji – minęły 24 h od jego ostatniej wiadomości';
+  try {
+    const st = await sendAndLog(sub.sender_id, text, { kind: 'auto_deleted', submissionId: sub.id });
+    return st === 'wysłano' ? 'autor dostał informację o usunięciu' : 'DEMO – nie wysłano informacji o usunięciu';
+  } catch (err) {
+    console.error(`[Usunięcie] #${sub.id} informacja dla autora nie wysłana:`, err.message);
+    return 'autor nie dostał informacji – Facebook odmówił wysłania';
+  }
+}
 
 // ---------- Skrzynka: wszystkie osoby, wyszukiwanie, pełna historia ----------
 app.get('/api/mailbox', (req, res) => res.json(searchMailbox(String(req.query.q || '').slice(0, 100))));

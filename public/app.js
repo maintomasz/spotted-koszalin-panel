@@ -655,7 +655,7 @@ const STATUS_LABEL = {
   published: '✅ opublikowane', rejected: '⛔ odrzucone', commercial: '💰 komercyjne', handled: '✋ obsłużone',
   queued: '🕒 w kolejce', new: '⏳ czeka na decyzję', conversation: '💬 rozmowa', failed: '⚠️ błąd publikacji',
 };
-const KIND_LABEL = { auto_published: '🤖 podziękowanie po publikacji', auto_reject: '🤖 odrzucenie', auto_commercial: '🤖 oferta reklamy', system: '⚙️', reply: '' };
+const KIND_LABEL = { auto_published: '🤖 podziękowanie po publikacji', auto_deleted: '🤖 informacja o usunięciu posta', auto_reject: '🤖 odrzucenie', auto_commercial: '🤖 oferta reklamy', system: '⚙️', reply: '' };
 const threadCards = new Map();
 
 // Link do posta działający też na telefonie (samo „strona_post” otwiera się tylko na komputerze).
@@ -1054,7 +1054,7 @@ function renderPosts(lists) {
     if (!a) return;
     const id = a.closest('[data-id]').dataset.id;
     const map = { restore: 'restore', now: 'publish-now', 'delete-pub': 'delete-published' };
-    if (a.dataset.act === 'delete-pub' && !confirm('Usunąć ten post z Facebooka? Tego nie da się cofnąć.')) return;
+    if (a.dataset.act === 'delete-pub' && !confirm('Usunąć ten post z Facebooka? Tego nie da się cofnąć.\n\nJeśli Facebook pozwoli, autor dostanie wiadomość o usunięciu.')) return;
     const card = a.closest('[data-id]');
     if (a.dataset.act === 'edit-pub') {
       const s = items.find((x) => String(x.id) === id);
@@ -1073,13 +1073,14 @@ function renderPosts(lists) {
       });
     }
     await act1(a, async () => {
+      let notice = '';
       if (a.dataset.act === 'retry') {
         const s = items.find((x) => String(x.id) === id);
         await api(`/api/submissions/${id}/approve`, { body: { text: s.final_text, images: s.final_images || [], now: true } });
       } else {
-        await api(`/api/submissions/${id}/${map[a.dataset.act]}`, { body: {} });
+        notice = (await api(`/api/submissions/${id}/${map[a.dataset.act]}`, { body: {} }))?.notice || '';
       }
-      toast({ restore: 'Przywrócono do „Do decyzji”', now: 'Publikuję w ciągu kilkunastu sekund', retry: 'Ponawiam publikację', 'delete-pub': '🗑 Usunięto z Facebooka' }[a.dataset.act]);
+      toast({ restore: 'Przywrócono do „Do decyzji”', now: 'Publikuję w ciągu kilkunastu sekund', retry: 'Ponawiam publikację', 'delete-pub': `🗑 Usunięto z Facebooka${notice ? ` · ${notice}` : ''}` }[a.dataset.act]);
       await refreshStatus();
       render();
     });
@@ -1115,7 +1116,7 @@ function listCard(s) {
   else if (has('auto_cennik')) what = '💰 Wysłany cennik';
   else if (has('auto_grupa')) what = '👥 Odesłany na grupę';
   else what = { rejected: '⛔ Odrzucony', handled: '✔️ Obsłużony ręcznie', commercial: '💰 Uznany za reklamę', conversation: '💬 Potraktowany jako rozmowa' }[st] || st;
-  if (s.reply_sent && !has('deleted')) extra += `<span>Wiadomość: ${esc(s.reply_sent)}</span>`;
+  if (s.reply_sent && s.reply_sent !== 'usunięto z Facebooka') extra += `<span>Wiadomość: ${esc(s.reply_sent)}</span>`;
   if (byAuto && s.ai_result?.auto_note) extra += `<span class="stat">${esc(s.ai_result.auto_note)}</span>`;
   const meta = `<b class="what">${what}</b>${when ? `<span>${fmt(when)}</span>` : ''}${byAuto ? '<span class="auto-tag">🤖 automat</span>' : ''}${extra}`;
   return `<div class="card" data-id="${s.id}">
@@ -1219,6 +1220,8 @@ async function renderSettings() {
       <div class="label"><span>Podziękowanie po publikacji – wysyłane, gdy post wyjdzie z kolejki na stronę. Znacznik <b>{link}</b> zamieni się w link do posta. Puste = nie wysyłaj.</span></div><textarea id="tpub">${esc(s.template_published)}</textarea>
       <div class="label">Podgląd – tak zobaczy to autor na Messengerze:</div>
       <div class="msgr"><div class="msgr-head">Spotted Koszalin</div><div class="bubble" id="tpubPreview"></div></div>
+      <h2 style="margin-top:22px">Wiadomość po usunięciu posta</h2>
+      <div class="label"><span>Wysyłana do autora, gdy usuniesz jego post przyciskiem „Usuń z FB”. Facebook pozwala na to do 24 h od ostatniej wiadomości autora. <b>{tresc}</b> zamieni się w początek posta. Puste = nie wysyłaj.</span></div><textarea id="tdel">${esc(s.template_deleted)}</textarea>
       <div class="actions"><button class="btn primary" id="save">Zapisz ustawienia</button></div>
     </div>
     <div class="card">
@@ -1317,6 +1320,7 @@ async function renderSettings() {
       censor_words: $('#censorWords').value,
       smart_routing: $('#smart').checked ? '1' : '0',
       template_published: $('#tpub').value,
+      template_deleted: $('#tdel').value,
       presets: [...document.querySelectorAll('#presets .preset')].map((el) => ({
         id: el.dataset.id, name: $('.p-name', el).value.trim(), action: $('.p-action', el).value,
         trigger: $('.p-trigger', el).value.trim(), text: $('.p-text', el).value,
